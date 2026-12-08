@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
-from pathlib import Path
+from collections.abc import Sequence
+from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryFile
 from typing import BinaryIO
+from zipfile import ZipFile
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -20,17 +24,20 @@ class NoteConflict(TrainingUIAPIError):
     """Заметка изменена в другой вкладке."""
 
 
-def note_info(db: Session) -> PersonalNoteInfo:
-    row = db.get(PersonalNoteRow, 1)
-    attachments = db.scalars(
+def _attachments(db: Session) -> Sequence[PersonalNoteAttachmentRow]:
+    return db.scalars(
         select(PersonalNoteAttachmentRow).order_by(
             PersonalNoteAttachmentRow.original_name, PersonalNoteAttachmentRow.id,
         )
     ).all()
+
+
+def note_info(db: Session) -> PersonalNoteInfo:
+    row = db.get(PersonalNoteRow, 1)
     return PersonalNoteInfo(
         content=row.content if row else "",
         revision=row.revision if row else 0,
-        attachments=[attachment_info(item) for item in attachments],
+        attachments=[attachment_info(item) for item in _attachments(db)],
     )
 
 
@@ -66,6 +73,40 @@ def attachment_info(row: PersonalNoteAttachmentRow) -> PersonalNoteAttachment:
 
 def attachment_path(config: TrainingUIAPIConfig, file_id: uuid.UUID) -> Path:
     return config.stored_files_root / "personal-note" / str(file_id)
+
+
+def _archive_name(original_name: str) -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", original_name).rstrip(". ") or "файл"
+    return "_" + name if PureWindowsPath(name).is_reserved() else name
+
+
+def attachment_archive(db: Session, config: TrainingUIAPIConfig) -> BinaryIO:
+    """Собирает все вложения в закрываемый временный файл, включая одноимённые."""
+    entries = [(row, _archive_name(row.original_name)) for row in _attachments(db)]
+    reserved = {name.casefold() for _, name in entries}
+    next_number: dict[str, int] = {}
+    stream = TemporaryFile()
+    try:
+        with ZipFile(stream, "w") as archive:
+            for row, name in entries:
+                member = name
+                key = name.casefold()
+                number = next_number.get(key, 1)
+                if number > 1:
+                    suffix = Path(name).suffix
+                    stem = name.removesuffix(suffix)
+                    member = f"{stem} ({number}){suffix}"
+                    while member.casefold() in reserved:
+                        number += 1
+                        member = f"{stem} ({number}){suffix}"
+                    reserved.add(member.casefold())
+                next_number[key] = number + 1
+                archive.write(attachment_path(config, row.id), member)
+        stream.seek(0)
+        return stream
+    except BaseException:
+        stream.close()
+        raise
 
 
 def add_attachment(

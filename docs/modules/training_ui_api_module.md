@@ -71,6 +71,10 @@ Frontend — React + TypeScript + Vite SPA. TypeScript-типы генериру
   `POST /api/v1/personal-note/attachments` принимает один multipart-файл `file`;
   `GET /api/v1/personal-note/attachments/{file_id}/download` скачивает его,
   `DELETE /api/v1/personal-note/attachments/{file_id}` удаляет запись и файл без корзины.
+  `GET /api/v1/personal-note/attachments/download` выдаёт все вложения одним ZIP-архивом.
+  Одноимённые файлы получают номера перед расширением. Временный архив закрывается после передачи.
+  Кнопка «Удалить все файлы» после одного подтверждения удаляет вложения из показанного списка
+  по их идентификаторам. При сбое в списке остаются файлы, удаление которых ещё нужно выполнить.
   Каждая операция проверяет владельца: `401` без сессии, `403` для остальных, включая администраторов.
   Текст хранится одной строкой `personal_note` в UI-БД, метаданные файлов — в
   `personal_note_attachments`, содержимое — в `stored_files_root/personal-note/<UUID>`;

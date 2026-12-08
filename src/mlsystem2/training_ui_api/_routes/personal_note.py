@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import os
 import uuid
+from functools import partial
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from mlsystem2.training_ui_api._models import PersonalNoteAttachmentRow
 from mlsystem2.training_ui_api._personal_note import (
     NoteConflict,
     add_attachment,
+    attachment_archive,
     attachment_path,
     note_info,
     remove_attachment,
@@ -62,6 +67,25 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         if row is None:
             raise HTTPException(status_code=404, detail="Вложение не найдено")
         return row
+
+    @app.get(
+        prefix + "/attachments/download", dependencies=dependencies, response_class=StreamingResponse,
+        responses={200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}},
+    )
+    def download_attachments(db: Session = Depends(ctx.get_db)) -> StreamingResponse:
+        try:
+            archive = attachment_archive(db, ctx.config)
+        except FileNotFoundError as exc:
+            raise HTTPException(409, "Одно из вложений недоступно. Обновите список файлов.") from exc
+        return StreamingResponse(
+            iter(partial(archive.read, 1024 * 1024), b""), media_type="application/zip",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote('Вложения.zip')}",
+                "Content-Length": str(os.fstat(archive.fileno()).st_size),
+                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            },
+            background=BackgroundTask(archive.close),
+        )
 
     @app.get(prefix + "/attachments/{file_id}/download", dependencies=dependencies)
     def download_attachment(file_id: uuid.UUID, db: Session = Depends(ctx.get_db)) -> FileResponse:

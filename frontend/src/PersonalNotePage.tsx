@@ -1,7 +1,7 @@
 import { Download, LoaderCircle, Paperclip, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
-import { apiForm, apiJson } from "./api/client";
+import { ApiError, apiForm, apiJson } from "./api/client";
 import type { PersonalNoteAttachment, PersonalNoteInfo } from "./api/types";
 import { formatFileSize } from "./utils/format";
 
@@ -16,7 +16,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
   const [draft, setDraft] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState("");
-  const [uploadProgress, setUploadProgress] = useState("");
+  const [fileProgress, setFileProgress] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const dirty = note !== null && draft !== note.content;
@@ -70,40 +70,54 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     try {
       for (const [index, file] of files.entries()) {
         const label = `Файл ${index + 1} из ${files.length}`;
-        setUploadProgress(`${label}: загрузка…`);
+        setFileProgress(`${label}: загрузка…`);
         const form = new FormData();
         form.append("file", file);
         const saved = await run(() => apiForm<PersonalNoteAttachment>(`${ENDPOINT}/attachments`, form, {
-          onUploadProgress: progress => setUploadProgress(progress.complete
+          onUploadProgress: progress => setFileProgress(progress.complete
             ? `${label}: сохранение…`
             : `${label}: ${progress.total ? Math.round(100 * progress.loaded / progress.total) : 0}%`),
         }));
         if (!saved) break;
         setNote(current => current ? { ...current, attachments: [...current.attachments, saved] } : current);
       }
-    } finally { pending.current = false; setBusy(""); setUploadProgress(""); }
+    } finally { pending.current = false; setBusy(""); setFileProgress(""); }
   };
 
-  const remove = async (file: PersonalNoteAttachment) => {
-    if (pending.current || !window.confirm(`Удалить файл «${file.original_name}» из заметки?`)) return;
+  const remove = async (file?: PersonalNoteAttachment) => {
+    const files = file ? [file] : note?.attachments ?? [];
+    if (!files.length || pending.current) return;
+    const message = file ? `Удалить файл «${file.original_name}» из заметки?`
+      : `Безвозвратно удалить все прикреплённые файлы (${files.length})?`;
+    if (!window.confirm(message)) return;
     pending.current = true;
-    setBusy(file.id);
+    setBusy(file?.id ?? "remove-all");
     try {
-      const removed = await run(async () => {
-        await apiJson(`${ENDPOINT}/attachments/${encodeURIComponent(file.id)}`, { method: "DELETE" });
-        return true;
+      await run(async () => {
+        for (const [index, item] of files.entries()) {
+          if (!file) setFileProgress(`Удаление файла ${index + 1} из ${files.length}…`);
+          try {
+            await apiJson(`${ENDPOINT}/attachments/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+          }
+          setNote(current => current ? {
+            ...current, attachments: current.attachments.filter(attachment => attachment.id !== item.id),
+          } : current);
+        }
+        if (!file) {
+          const { attachments } = await apiJson<PersonalNoteInfo>(ENDPOINT);
+          setNote(current => current ? { ...current, attachments } : current);
+        }
       });
-      if (removed) setNote(current => current ? {
-        ...current, attachments: current.attachments.filter(item => item.id !== file.id),
-      } : current);
-    } finally { pending.current = false; setBusy(""); }
+    } finally { pending.current = false; setBusy(""); setFileProgress(""); }
   };
 
   if (!note) return <p role="status">{loadFailed ? "Не удалось загрузить заметку. Обновите страницу, чтобы повторить." : "Загрузка заметки…"}</p>;
   return <section className="personal-note ym-hide-content">
     <h1>Заметки</h1>
     <PersonalNoteEditor
-      content={draft} dirty={dirty} busy={busy} attachments={note.attachments} uploadProgress={uploadProgress}
+      content={draft} dirty={dirty} busy={busy} attachments={note.attachments} fileProgress={fileProgress}
       onChange={setDraft} onSave={() => void save()} onAttach={() => fileInput.current?.click()}
       onRemove={file => void remove(file)}
     />
@@ -111,17 +125,18 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
   </section>;
 }
 
-export function PersonalNoteEditor({ content, dirty, busy, attachments, uploadProgress, onChange, onSave, onAttach, onRemove }: {
+export function PersonalNoteEditor({ content, dirty, busy, attachments, fileProgress, onChange, onSave, onAttach, onRemove }: {
   content: string;
   dirty: boolean;
   busy: string;
   attachments: PersonalNoteAttachment[];
-  uploadProgress: string;
+  fileProgress: string;
   onChange: (content: string) => void;
   onSave: () => void;
   onAttach: () => void;
-  onRemove: (file: PersonalNoteAttachment) => void;
+  onRemove: (file?: PersonalNoteAttachment) => void;
 }) {
+  const canUseAttachments = attachments.length > 0 && !busy;
   return <>
     <div className="personal-note-toolbar">
       <button type="button" className="primary" disabled={!dirty || Boolean(busy)} onClick={onSave}>
@@ -135,7 +150,14 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, uploadPr
       onChange={event => onChange(event.target.value)} spellCheck={false} />
     <div className="personal-note-toolbar">
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={onAttach}><Paperclip size={16} />Прикрепить файлы</button>
-      <small className="muted" role="status">{uploadProgress || "Вложения сохраняются сразу"}</small>
+      <a className="secondary" href={canUseAttachments ? `/api/v1${ENDPOINT}/attachments/download` : undefined}
+        aria-disabled={!canUseAttachments} download target="_blank" rel="noopener" title="Скачать вложения одним ZIP-архивом">
+        <Download size={16} />Скачать все файлы
+      </a>
+      <button type="button" className="danger" disabled={!canUseAttachments} onClick={() => onRemove()}>
+        {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы
+      </button>
+      <small className="muted" role="status">{fileProgress || "Вложения сохраняются сразу"}</small>
     </div>
     {attachments.length ? <ul className="personal-note-files" aria-label="Файлы заметки">
       {attachments.map(file => <li key={file.id}>

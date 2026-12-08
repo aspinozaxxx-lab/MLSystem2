@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,6 +49,7 @@ def test_only_owner_can_access_every_operation(note_client):
         ("GET", PREFIX, {}),
         ("PUT", PREFIX, {"json": {"content": "", "expected_revision": 0}}),
         ("POST", PREFIX + "/attachments", {"files": {"file": ("тест.txt", b"123")}}),
+        ("GET", PREFIX + "/attachments/download", {}),
         ("GET", f"{PREFIX}/attachments/{file_id}/download", {}),
         ("DELETE", f"{PREFIX}/attachments/{file_id}", {}),
     ]
@@ -113,6 +116,40 @@ def test_attachments_without_text_are_private_and_permanently_deleted(note_clien
     assert sorted(path.name for path in root.iterdir()) == [second["id"]]
     with create_session_factory(get_config())() as db:
         assert db.scalar(select(func.count()).select_from(PersonalNoteAttachmentRow)) == 1
+
+
+def test_archive_keeps_contents_and_unique_names_including_empty_files(note_client):
+    login(note_client)
+    endpoint = PREFIX + "/attachments/download"
+    with ZipFile(BytesIO(note_client.get(endpoint).content)) as empty:
+        assert empty.namelist() == []
+    for name, content in [
+        ("схема.txt", b"one"), ("схема.txt", b"two"), ("схема (2).txt", b""),
+        ("расчёт:май.bin", bytes(range(256)) * 8192),
+    ]:
+        assert note_client.post(PREFIX + "/attachments", files={"file": (name, content)}).status_code == 201
+    response = note_client.get(endpoint)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert int(response.headers["content-length"]) == len(response.content)
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.testzip() is None
+        assert set(archive.namelist()) == {"схема.txt", "схема (2).txt", "схема (3).txt", "расчёт_май.bin"}
+        assert {archive.read("схема.txt"), archive.read("схема (3).txt")} == {b"one", b"two"}
+        assert archive.read("схема (2).txt") == b""
+        assert archive.read("расчёт_май.bin") == bytes(range(256)) * 8192
+
+
+def test_missing_attachment_does_not_send_partial_archive(note_client):
+    login(note_client)
+    for name in ("а.txt", "я.txt"):
+        uploaded = note_client.post(PREFIX + "/attachments", files={"file": (name, b"123")}).json()
+    (get_config().stored_files_root / "personal-note" / uploaded["id"]).unlink()
+    response = note_client.get(PREFIX + "/attachments/download")
+    assert response.status_code == 409
+    assert "вложений недоступно" in response.json()["detail"]
 
 
 def test_upload_rollback_removes_unpublished_file(note_client, monkeypatch):

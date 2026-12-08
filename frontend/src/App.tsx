@@ -320,6 +320,10 @@ export function App() {
   );
 }
 
+function canUsePersonalNote(username: string) {
+  return username.toLowerCase() === "aspinoza";
+}
+
 function RoutedPage(context: {
   route: string[];
   username: string;
@@ -334,7 +338,7 @@ function RoutedPage(context: {
   replaceEditorAddress: (datasetKey: string, annotationName: string) => void;
 }) {
   const [head, second] = context.route;
-  if (head === "notes") return context.username.toLowerCase() === "aspinoza"
+  if (head === "notes") return canUsePersonalNote(context.username)
     ? <PersonalNotePage key={context.username} run={context.run} registerRouteGuard={context.registerRouteGuard} />
     : <p role="alert">Нет доступа к личной заметке</p>;
   if (head === "test-markups" && second === "create") return <TestMarkupCreatePage run={context.run} />;
@@ -345,7 +349,7 @@ function RoutedPage(context: {
   if (head === "test-f1" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра тестового F1" />}><TestF1Page resultId={second} username={context.username} /></Suspense>;
   if (!context.bootstrap) return <LoadingPage text="Загрузка справочников" />;
   const props = { ...context, bootstrap: context.bootstrap };
-  if (head === "news") return <NewsPage slug={second} />;
+  if (head === "news") return <NewsPage slug={second} showNoteUpdate={canUsePersonalNote(context.username)} />;
   if (head === "pseudo-markup" && second === "compare") return <Suspense fallback={<LoadingPage text="Загрузка сравнения псевдоразметок" />}><PseudoComparisonPage ids={props.route[2] ?? ""} username={props.username} /></Suspense>;
   if (head === "pseudo-markup" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра псевдоразметки" />}><PseudoMarkupPage resultId={second} username={props.username} /></Suspense>;
   if (head === "start") return <StartPage {...props} />;
@@ -370,7 +374,7 @@ function RoutedPage(context: {
   if (head === "model-export") return <ModelExportPage {...props} />;
   if (head === "scene-list-export") return <SceneListExportPage {...props} />;
   if (head === "jobs" && second) return <JobPage {...props} jobId={second} />;
-  return <HomePage {...props} />;
+  return <HomePage {...props} showNoteUpdate={canUsePersonalNote(context.username)} />;
 }
 
 function Shell({
@@ -488,7 +492,7 @@ function Shell({
                 <Check size={16} />
                 Тестовые разметки
               </a>
-              {user.toLowerCase() === "aspinoza" ? <a
+              {canUsePersonalNote(user) ? <a
                 className={route[0] === "notes" ? "active" : ""}
                 href="#/notes"
                 role="menuitem"
@@ -583,7 +587,7 @@ function LoadingPage({ text, branded = false }: { text: string; branded?: boolea
   return <section className="panel">{status}</section>;
 }
 
-function HomePage({ bootstrap }: RoutedPageProps) {
+function HomePage({ bootstrap, showNoteUpdate }: RoutedPageProps & { showNoteUpdate: boolean }) {
   const links = useMemo(() => Object.fromEntries(bootstrap.links.map((item) => [item.key, item])), [bootstrap.links]);
 
   return (
@@ -602,7 +606,7 @@ function HomePage({ bootstrap }: RoutedPageProps) {
           </a>
         </>} />
       </div>
-      <NewsSection />
+      <NewsSection showNoteUpdate={showNoteUpdate} />
     </>
   );
 }

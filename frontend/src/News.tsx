@@ -12,6 +12,13 @@ type NewsArticle = {
 };
 type NewsUpdates = Pick<NewsArticle, "slug" | "date" | "title"> & { updates: string[] };
 
+const noteUpdate: NewsUpdates = {
+  slug: "note-attachment-actions",
+  date: "2026-12-08",
+  title: "Вложения в заметках",
+  updates: ["В разделе «Экспорт → Заметки» можно скачать все прикреплённые файлы одним ZIP-архивом или удалить их после одного подтверждения."],
+};
+
 // Новые статьи добавляются первыми; адрес опубликованной статьи остаётся постоянным.
 export const newsArticles: readonly (NewsArticle | NewsUpdates)[] = [
 {
@@ -2027,10 +2034,11 @@ function articleDate(value: string): string {
   return new Date(`${value}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 }
 
-export function NewsSection() {
+export function NewsSection({ showNoteUpdate = false }: { showNoteUpdate?: boolean } = {}) {
   const [showFeatures, setShowFeatures] = useState(true);
   const [showUpdates, setShowUpdates] = useState(false);
-  const visibleArticles = newsArticles.filter((article) => "updates" in article ? showUpdates : showFeatures);
+  const articles = showNoteUpdate ? [noteUpdate, ...newsArticles] : newsArticles;
+  const visibleArticles = articles.filter((article) => "updates" in article ? showUpdates : showFeatures);
   return <section className="panel news-section" aria-labelledby="news-heading">
     <div className="panel-header">
       <div><h2 id="news-heading">Новости</h2><p>Что появилось в Гровике и как этим пользоваться</p></div>
@@ -2070,9 +2078,9 @@ function newsDestination(slug: string): [string, string] {
   return ["#/dataset-editor", "Открыть редактор датасетов"];
 }
 
-export function NewsPage({ slug }: { slug?: string }) {
-  const article = newsArticles.find((item) => item.slug === slug);
-  if (!slug) return <NewsSection />;
+export function NewsPage({ slug, showNoteUpdate = false }: { slug?: string; showNoteUpdate?: boolean }) {
+  const article = showNoteUpdate && slug === noteUpdate.slug ? noteUpdate : newsArticles.find((item) => item.slug === slug);
+  if (!slug) return <NewsSection showNoteUpdate={showNoteUpdate} />;
   if (!article) return <section className="panel"><h1>Новость не найдена</h1><a href="#/">На главную</a></section>;
   if ("updates" in article) return <article className="panel news-article news-updates">
     <a className="news-back" href="#/"><ArrowLeft size={16} /> Все новости на главной</a>

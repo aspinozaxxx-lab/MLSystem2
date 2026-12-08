@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { NewsPage } from "./News";
 import { PersonalNoteEditor } from "./PersonalNotePage";
 
 const props = {
-  content: "", dirty: false, busy: "", attachments: [], uploadProgress: "",
+  content: "", dirty: false, busy: "", attachments: [], fileProgress: "",
   onChange: vi.fn(), onSave: vi.fn(), onAttach: vi.fn(), onRemove: vi.fn(),
 };
 
@@ -16,6 +17,27 @@ describe("личная заметка", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Сохранить/);
     expect(html).not.toContain("required=");
     expect(html).not.toContain('type="text"');
+    expect(html).not.toContain("/attachments/download");
+    expect(html).toMatch(/<button[^>]*class="danger"[^>]*disabled=""[^>]*>[^]*?Удалить все файлы/);
+  });
+
+  it("разрешает скачать архив и удалить все вложения, когда есть файлы", () => {
+    const file = { id: "1", original_name: "карта.tif", size_bytes: 123, download_url: "/отдельный-файл" };
+    const html = renderToStaticMarkup(<PersonalNoteEditor {...props} attachments={[file]} />);
+    expect(html).toContain('href="/api/v1/personal-note/attachments/download"');
+    expect(html).toContain('href="/отдельный-файл"');
+    expect(html).toContain("Скачать все файлы");
+    expect(html).toMatch(/<button type="button" class="danger">[^]*?Удалить все файлы/);
+    const removing = renderToStaticMarkup(<PersonalNoteEditor {...props} attachments={[file]} busy="remove-all"
+      fileProgress="Удаление файла 1 из 2…" />);
+    expect(removing).not.toContain("/attachments/download");
+    expect(removing).toContain("Удаление файла 1 из 2…");
+  });
+
+  it("показывает короткое обновление о вложениях только владельцу заметки", () => {
+    const slug = "note-attachment-actions";
+    expect(renderToStaticMarkup(<NewsPage slug={slug} />)).toContain("Новость не найдена");
+    expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />)).toContain("Вложения в заметках");
   });
 
   it("разрешает сохранить очищенную заметку и явно помечает несохранённые изменения", () => {

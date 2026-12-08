@@ -17,6 +17,8 @@ def test_personal_note_contract(monkeypatch):
     assert {"get", "put"} <= paths["/api/v1/personal-note"].keys()
     assert "multipart/form-data" in paths["/api/v1/personal-note/attachments"]["post"]["requestBody"]["content"]
     assert "get" in paths["/api/v1/personal-note/attachments/{file_id}/download"]
+    archive = paths["/api/v1/personal-note/attachments/download"]["get"]
+    assert "application/zip" in archive["responses"]["200"]["content"]
     assert "delete" in paths["/api/v1/personal-note/attachments/{file_id}"]
 
 

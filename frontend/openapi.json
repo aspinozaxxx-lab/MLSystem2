@@ -6794,6 +6794,25 @@
         }
       }
     },
+    "/api/v1/personal-note/attachments/download": {
+      "get": {
+        "summary": "Download Attachments",
+        "operationId": "download_attachments_api_v1_personal_note_attachments_download_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/personal-note/attachments/{file_id}/download": {
       "get": {
         "summary": "Download Attachment",
