@@ -1,7 +1,7 @@
 import piexif from "piexifjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { formatPoint, MAX_FIX_AGE, parsePoint, photoWithPosition, usablePosition } from "./notePhoto";
+import { formatPoint, MAX_FIX_AGE, parsePoint, photoWithPosition, takePhoto, usablePosition } from "./notePhoto";
 
 const taken = new Date("2026-12-25T00:00:02Z");
 const point = { latitude: -33.858766, longitude: 151.214415, source: "device" as const,
@@ -55,5 +55,41 @@ describe("геопривязка снимка заметки", () => {
     expect(gps[4][0]).toEqual([180, 1]);
     expect(gps[27]).toContain("MANUAL");
     for (const key of [7, 29, 31]) expect(gps[key]).toBeUndefined();
+  });
+
+  it("ночная серия берёт только кадры видео и сохраняет один снимок с геопозицией на момент спуска", async () => {
+    class Video {
+      videoWidth = 1280;
+      videoHeight = 720;
+      readyState = 4;
+      currentTime = 0;
+      requestVideoFrameCallback = (callback: () => void) => setTimeout(callback, 120);
+    }
+    const raw = new Blob([Uint8Array.from(jpeg, c => c.charCodeAt(0))], { type: "image/jpeg" });
+    const encode = vi.fn((done: (image: Blob) => void) => done(raw));
+    const read = vi.fn(() => ({ width: 1, height: 1, data: Uint8ClampedArray.of(18, 18, 18, 255) }));
+    const ctx = { getImageData: read, drawImage: vi.fn(), putImageData: vi.fn() };
+    const canvas = { width: 0, height: 0, getContext: () => ctx, toBlob: encode };
+    vi.useFakeTimers({ now: taken });
+    vi.stubGlobal("HTMLVideoElement", Video);
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("document", { hidden: false, createElement: () => canvas });
+    try {
+      const still = { takePhoto: vi.fn() };
+      const progress = vi.fn();
+      const shot = takePhoto(new Video() as unknown as HTMLVideoElement, point, still as unknown as ImageCapture, progress);
+      await vi.advanceTimersByTimeAsync(1100);
+      const file = await shot;
+      expect(still.takePhoto).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledTimes(9);
+      expect(encode).toHaveBeenCalledOnce();
+      expect(progress).toHaveBeenLastCalledWith(1);
+      expect(file.lastModified).toBe(taken.getTime());
+      expect((await readTags(file))[31]).toEqual([19977, 100]);
+      expect(canvas.width + canvas.height).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

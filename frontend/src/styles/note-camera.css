@@ -51,7 +51,32 @@ body:has(.note-capture[open]) { overflow: hidden; }
   padding: 4px 10px;
   border-radius: 20px;
   font-size: 13px;
+  max-width: calc(100% - 122px);
 }
+.note-night, .note-night-status {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #051329dc;
+  color: white;
+  border-radius: 22px;
+  font-size: 14px;
+}
+.note-night { right: 10px; top: 10px; padding: 0 13px; border: 1px solid #ffffff85; }
+.note-night[aria-pressed="true"] { background: #ffe294; color: #242031; border-color: #ffe294; }
+.note-night-status {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95%;
+  flex-direction: column;
+  padding: 7px 16px;
+  text-align: center;
+  pointer-events: none;
+}
+.note-night-status progress { width: 100%; height: 6px; accent-color: #ffe294; }
 .note-map { flex: 0 0 clamp(126px, 22dvh, 194px); background: var(--surface-strong); }
 .expanded .note-map { flex: 1 0 180px; }
 .note-map-layer, .note-map-expand { position: absolute; inset: 0; }

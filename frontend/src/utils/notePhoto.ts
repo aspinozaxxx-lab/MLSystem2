@@ -1,5 +1,7 @@
 import piexif from "piexifjs";
 
+import { collectNightFrames } from "./noteNight";
+
 export type PhotoPoint = { latitude: number; longitude: number };
 export type PhotoPosition = PhotoPoint & (
   | { source: "manual" }
@@ -74,14 +76,18 @@ export function photoWithPosition(jpeg: string, point: PhotoPosition, taken: Dat
   return new File([data], name, { type: "image/jpeg", lastModified: taken.getTime() });
 }
 
-async function encodeFrame(frame: HTMLVideoElement | ImageBitmap) {
+async function encodeFrame(frame: HTMLVideoElement | ImageBitmap, night?: (fraction: number) => void) {
   const canvas = document.createElement("canvas");
-  canvas.width = frame instanceof HTMLVideoElement ? frame.videoWidth : frame.width;
-  canvas.height = frame instanceof HTMLVideoElement ? frame.videoHeight : frame.height;
-  const context = canvas.getContext("2d");
   try {
-    if (!context) throw new Error("Не удалось получить кадр.");
-    context.drawImage(frame, 0, 0);
+    if (night && frame instanceof HTMLVideoElement) {
+      await collectNightFrames(frame, canvas, night);
+    } else {
+      canvas.width = frame instanceof HTMLVideoElement ? frame.videoWidth : frame.width;
+      canvas.height = frame instanceof HTMLVideoElement ? frame.videoHeight : frame.height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Не удалось получить кадр.");
+      context.drawImage(frame, 0, 0);
+    }
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
       blob => blob ? resolve(blob) : reject(new Error("Не удалось обработать фото.")), "image/jpeg", 0.94,
     ));
@@ -91,13 +97,14 @@ async function encodeFrame(frame: HTMLVideoElement | ImageBitmap) {
   }
 }
 
-export async function takePhoto(video: HTMLVideoElement, point: PhotoPosition, still: ImageCapture | null) {
+export async function takePhoto(video: HTMLVideoElement, point: PhotoPosition, still: ImageCapture | null,
+  night?: (fraction: number) => void) {
   if (!video.videoWidth || !video.videoHeight || video.readyState < 2 || video.paused) {
     throw new Error("Камера ещё не готова. Повторите съёмку.");
   }
   // Сохраняем координаты и момент спуска до любых асинхронных операций.
   const taken = new Date();
-  const raw = still ? await still.takePhoto({ fillLightMode: "off" }) : await encodeFrame(video);
+  const raw = still && !night ? await still.takePhoto({ fillLightMode: "off" }) : await encodeFrame(video, night);
   const jpeg = raw.type === "image/jpeg" ? raw : await encodeFrame(await createImageBitmap(raw));
   const bytes = new Uint8Array(await jpeg.arrayBuffer());
   let binary = "";

@@ -1,4 +1,4 @@
-import { Camera, Check, Crosshair, Images, LoaderCircle, LocateFixed, MapPin, Trash2, X } from "lucide-react";
+import { Camera, Check, Crosshair, Images, LoaderCircle, LocateFixed, MapPin, Moon, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiJson } from "./api/client";
@@ -186,6 +186,8 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const [attempt, setAttempt] = useState(0);
   const { fix, warning } = usePosition(visible && !chosen && !suspended, attempt);
   const camera = useCamera(visible && photo && !suspended);
+  const [night, setNight] = useState(false);
+  const [capture, setCapture] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<{ file: File; mark: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -261,12 +263,13 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
           return;
         }
         try {
-          file = await takePhoto(camera.video.current!, position, camera.still.current);
+          if (night) setCapture(0);
+          file = await takePhoto(camera.video.current!, position, camera.still.current, night ? setCapture : undefined);
         } catch {
           camera.still.current = null;
           setError("Не удалось получить фото. Проверьте точку и повторите съёмку.");
           return;
-        }
+        } finally { setCapture(null); }
       }
       await onPhoto(file, retry?.mark ?? mark);
       setCount(n => n + 1);
@@ -308,6 +311,16 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
         {camera.error && <button type="button" className="secondary" onClick={camera.restart}>Включить камеру</button>}
       </div>}
       {!expanded && position && <span className={`note-accuracy ${level}`}>{status}</span>}
+      {!expanded && camera.ready && !camera.error && <>
+        <button type="button" className="note-night" aria-pressed={night} disabled={busy || Boolean(retry)}
+          onClick={() => setNight(!night)} aria-label="Ночная съёмка" title="Серия кадров без вспышки">
+          <Moon size={18} fill={night ? "currentColor" : "none"} />Ночь
+        </button>
+        {night && <span className="note-night-status" role="status">
+          {capture === null ? "Без вспышки · 1 секунда" : capture === 1 ? "Обрабатываем…" : "Держите телефон неподвижно"}
+          {capture !== null && <progress max={1} value={capture} aria-label="Съёмка серии" />}
+        </span>}
+      </>}
     </div>}
     <div className="note-position">
       <div>
@@ -350,13 +363,14 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
         onClick={() => setExpanded(false)}><Camera size={19} />К съёмке</button>
         : <div className="note-shot-actions"><button className="primary" type="button" disabled={disabled} onClick={() => void save()}>
           {busy ? <LoaderCircle size={19} className="status-spinner" /> : photo ? <Camera size={20} /> : <MapPin size={19} />}
-          {busy ? progress || "Сохранение…" : retry ? "Повторить отправку" : photo ? "Снять и сохранить"
+          {busy ? capture !== null ? "Ночная съёмка…" : progress || "Сохранение…" : retry ? "Повторить отправку" : photo ? "Снять и сохранить"
             : place ? "Сохранить изменения" : "Создать место"}
         </button>
         {photo && !retry && !busy && <button className="secondary" type="button" disabled={disabled} onClick={() => void save(true)}>
           <Crosshair size={19} />Снять с меткой
         </button>}</div>}
-      <small>{photo ? "Фото сохраняется сразу с координатами съёмки. Без вспышки."
+      <small>{photo ? night ? "Для неподвижных объектов. Держите телефон ровно до конца съёмки."
+        : "Фото сохраняется сразу с координатами съёмки. Без вспышки."
         : place ? "Правка места не изменит координаты фотографий." : "После создания сюда можно добавить фотографии."}</small>
     </footer>
   </dialog>;
