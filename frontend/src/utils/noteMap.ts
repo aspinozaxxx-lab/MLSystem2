@@ -1,7 +1,7 @@
 import type { PersonalNoteLocation } from "../api/types";
 
 // То же окно карты, что при сборке на сервере. Точку, масштаб и подпись добавит сервер.
-const zoom = 16, side = 2 ** zoom, size = 256, width = 1280, height = 690;
+const zoom = 18, side = 2 ** zoom, size = 256, width = 1280, height = 690;
 type Point = Pick<PersonalNoteLocation, "latitude" | "longitude">;
 
 export function mapWindow({ latitude, longitude }: Point) {

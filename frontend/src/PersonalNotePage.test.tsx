@@ -28,12 +28,13 @@ describe("личная заметка", () => {
   it("оставляет в строке места карту, фото и камеру, а под ними редактируемое описание", () => {
     const photo = { id: "фото", original_name: "Кадр.jpg", size_bytes: 123, mark: null, download_url: "/фото" };
     const place = { id: "123", revision: 1, latitude: 0, longitude: 1, accuracy_m: null,
-      created_at: "2026-12-01T10:20:00Z", comment: "Наблюдение <тест>", attachments: [photo] };
+      created_at: "2026-12-01T10:20:00Z", address: "Набережная, 5", comment: "Наблюдение <тест>", attachments: [photo] };
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} locations={[
       { ...place, id: "124", attachments: [photo, { ...photo, id: "второе" }] }, place,
     ]} />);
     expect(html).toContain("Наблюдение &lt;тест&gt;");
     expect(html).not.toContain("0.0000000, 1.0000000");
+    expect(html).not.toContain("Набережная, 5");
     expect(html).toContain('aria-label="Место 1 на карте"');
     expect(html).toContain('aria-label="Снять фото для места 2"');
     expect(html).toContain('aria-label="Описание места 1"');

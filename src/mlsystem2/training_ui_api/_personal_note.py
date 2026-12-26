@@ -71,7 +71,7 @@ def _location_info(row: PersonalNoteLocationRow, files: Sequence[PersonalNoteAtt
     return PersonalNoteLocation(
         id=row.id, revision=row.revision, created_at=_created_at(row),
         latitude=row.latitude, longitude=row.longitude, accuracy_m=row.accuracy_m,
-        comment=row.comment, attachments=[attachment_info(item) for item in files],
+        address=row.address, comment=row.comment, attachments=[attachment_info(item) for item in files],
     )
 
 
@@ -99,6 +99,9 @@ def save_location(
     row.latitude = request.latitude
     row.longitude = request.longitude
     row.accuracy_m = request.accuracy_m
+    # Автосохранение комментария и прежние клиенты не присылают адрес.
+    if "address" in request.model_fields_set:
+        row.address = " ".join(request.address.split())
     row.comment = request.comment
     row.revision += 1
     db.flush()
@@ -238,7 +241,7 @@ def attachment_archive(
                 write_presentation(archive, [
                     (number, place, [(attachment_path(config, row.id), attachment_info(row)) for row in groups[place.id]])
                     for number, place in places
-                ], backgrounds=backgrounds)
+                ], backgrounds=backgrounds, geocoder_url=config.note_geocoder_url)
             else:
                 _write_files(archive, config, groups[None])
                 reserved = {name.casefold() for name in archive.namelist()}

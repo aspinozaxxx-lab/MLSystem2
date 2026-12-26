@@ -103,6 +103,7 @@ class TrainingUIAPIConfig:
     geoalert_triton_python_site_packages: str = "/mlsystem2-venv/lib/python3.12/site-packages"
     automation_sync_interval_seconds: int = 30
     usage_metrica_counter_id: int | None = None
+    note_geocoder_url: str = ""
 
 
 def get_config() -> TrainingUIAPIConfig:
@@ -293,6 +294,9 @@ def get_config() -> TrainingUIAPIConfig:
             5,
             _int_env("MLSYSTEM2_AUTOMATION_SYNC_INTERVAL_SECONDS", 30),
         ),
+        note_geocoder_url=os.getenv(
+            "MLSYSTEM2_NOTE_GEOCODER_URL", "https://nominatim.openstreetmap.org",
+        ).strip().rstrip("/"),
     )
 
 

@@ -12044,6 +12044,10 @@
             ],
             "title": "Accuracy M"
           },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
           "comment": {
             "type": "string",
             "title": "Comment"
@@ -12065,6 +12069,7 @@
           "latitude",
           "longitude",
           "accuracy_m",
+          "address",
           "comment",
           "attachments"
         ],
@@ -12095,6 +12100,11 @@
               }
             ],
             "title": "Accuracy M"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address",
+            "default": ""
           },
           "comment": {
             "type": "string",

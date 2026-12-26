@@ -12,7 +12,7 @@ def test_personal_note_contract(monkeypatch):
     )
 
     assert set(PersonalNoteInfo.model_fields) == {"content", "revision", "attachments", "locations"}
-    point = {"latitude", "longitude", "accuracy_m", "comment"}
+    point = {"latitude", "longitude", "accuracy_m", "address", "comment"}
     assert set(PersonalNoteLocationUpdate.model_fields) == point | {"expected_revision"}
     assert set(PersonalNoteLocation.model_fields) == point | {"id", "revision", "created_at", "attachments"}
     assert set(PersonalNoteUpdate.model_fields) == {"content", "expected_revision"}

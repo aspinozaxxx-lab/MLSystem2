@@ -97,6 +97,7 @@ class PersonalNoteLocationUpdate(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     accuracy_m: float | None = Field(default=None, ge=0)
+    address: str = ""
     comment: str = ""
     expected_revision: int = Field(default=0, ge=0)
 
@@ -110,6 +111,7 @@ class PersonalNoteLocation(BaseModel):
     latitude: float
     longitude: float
     accuracy_m: float | None
+    address: str
     comment: str
     attachments: list[PersonalNoteAttachment]
 

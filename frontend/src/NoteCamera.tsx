@@ -141,6 +141,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const gallery = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [expanded, setExpanded] = useState(!photo);
+  const [address, setAddress] = useState(place?.address ?? "");
   const [comment, setComment] = useState(place?.comment ?? "");
   const [input, setInput] = useState<string | null>(null);
   // Точка места никогда не подставляется в кадр, даже при съёмке из его карточки.
@@ -179,7 +180,8 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const close = () => {
     if (busy) return;
     if (retry && !window.confirm("Фото не загружено. Закрыть камеру и потерять кадр?")) return;
-    if (!photo && comment !== (place?.comment ?? "") && !window.confirm("Закрыть без сохранения комментария?")) return;
+    if (!photo && (comment !== (place?.comment ?? "") || address !== (place?.address ?? ""))
+      && !window.confirm("Закрыть без сохранения изменений?")) return;
     onClose();
   };
   const addGallery = async (files: File[]) => {
@@ -206,7 +208,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
         }
         if (!photo) {
           await onLocation({
-            latitude: position.latitude, longitude: position.longitude, comment,
+            latitude: position.latitude, longitude: position.longitude, address, comment,
             accuracy_m: position.source === "device" ? position.accuracy : null,
             expected_revision: place?.revision ?? 0,
           });
@@ -283,6 +285,11 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
           if (point) setChosen({ ...point, source: "manual" });
         }} />
       {invalid && <small role="alert">Укажите широту от −90 до 90 и долготу от −180 до 180 через запятую.</small>}
+    </label>}
+    {!photo && <label className="field">
+      <span>Адрес для экспорта</span>
+      <input type="text" autoComplete="off" placeholder="По координатам при экспорте" value={address}
+        disabled={busy} onChange={event => setAddress(event.target.value)} />
     </label>}
     {!photo && <label className="field">
       <span>Комментарий</span>

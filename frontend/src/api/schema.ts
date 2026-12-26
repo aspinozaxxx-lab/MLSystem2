@@ -4220,6 +4220,8 @@ export interface components {
             longitude: number;
             /** Accuracy M */
             accuracy_m: number | null;
+            /** Address */
+            address: string;
             /** Comment */
             comment: string;
             /** Attachments */
@@ -4233,6 +4235,11 @@ export interface components {
             longitude: number;
             /** Accuracy M */
             accuracy_m?: number | null;
+            /**
+             * Address
+             * @default
+             */
+            address: string;
             /**
              * Comment
              * @default

@@ -32,6 +32,7 @@ def test_location_migration_preserves_existing_files(monkeypatch):
     initial = runpy.run_path(str(versions / "20261119_0038_personal_note.py"))
     places = runpy.run_path(str(versions / "20261226_0040_personal_note_locations.py"))
     zoom = runpy.run_path(str(versions / "20261226_0041_photo_inset_zoom.py"))
+    address = runpy.run_path(str(versions / "20261226_0042_location_address.py"))
     with sa.create_engine("sqlite://").begin() as connection, Operations.context(MigrationContext.configure(connection)):
         initial["upgrade"]()
         connection.execute(sa.text("INSERT INTO personal_note VALUES (1, 'Текст', 2)"))
@@ -54,6 +55,11 @@ def test_location_migration_preserves_existing_files(monkeypatch):
             "INSERT INTO personal_note_locations (id, revision, latitude, longitude, comment) "
             "VALUES (:id, 1, 0, 0, '')"
         ), {"id": uuid4().hex})
+        address["upgrade"]()
+        assert connection.execute(sa.text(
+            "SELECT address, revision, comment FROM personal_note_locations"
+        )).one() == ("", 1, "")
+        address["downgrade"]()
         with pytest.raises(RuntimeError, match="Откат удалит"):
             places["downgrade"]()
         connection.execute(sa.text("DELETE FROM personal_note_locations"))
@@ -317,6 +323,65 @@ def test_place_without_photos_invalid_coordinates_and_missing_location(note_clie
     assert not list((get_config().stored_files_root / "personal-note").iterdir())
 
 
+def test_manual_address_survives_comment_edits_and_can_be_cleared(note_client):
+    login(note_client)
+    point = {"latitude": 51, "longitude": 37}
+    path = PREFIX + "/locations"
+    place = note_client.post(path, json={**point, "address": "  Улица Мира,\r\n  14 "}).json()
+    assert place["address"] == "Улица Мира, 14"
+    url = path + "/" + place["id"]
+    edited = note_client.put(url, json={**point, "comment": "Обзор", "expected_revision": 1})
+    assert edited.json()["address"] == place["address"]
+    assert note_client.put(url, json={**point, "address": "", "expected_revision": 2}).json()["address"] == ""
+    assert note_client.get(PREFIX).json()["locations"][0]["address"] == ""
+
+
+def test_reverse_address_uses_only_point_caches_results_and_limits_requests(monkeypatch):
+    from types import SimpleNamespace
+
+    import httpx
+    from mlsystem2.training_ui_api import _note_export
+
+    clock = SimpleNamespace(now=0.0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
+    monkeypatch.setattr(_note_export, "time", clock)
+    requests = []
+
+    def geocode(request):
+        requests.append((clock.now, request))
+        if len(requests) == 1:
+            return httpx.Response(200, json={"address": {
+                "country": "Россия", "city": "Москва", "state": "Москва", "suburb": "Район",
+                "square": "Театральная\nплощадь", "house_number": "1",
+            }})
+        if len(requests) == 2:
+            return httpx.Response(200, json={"display_name": "Берег\r\nреки"})
+        if len(requests) == 3:
+            return httpx.Response(404)
+        raise httpx.ConnectTimeout("Нет связи")
+
+    url = "https://example.test"
+    lookup = _note_export._AddressLookup()
+    with httpx.Client(transport=httpx.MockTransport(geocode)) as client:
+        assert lookup(client, "", 55, 37) == ""
+        for _ in range(2):
+            assert lookup(client, url, 55.7603, 37.6181) == "Россия, Москва, Театральная площадь, 1"
+        assert len(requests) == 1
+        request = requests[0][1]
+        assert request.url.path == "/reverse" and not request.content
+        assert dict(request.url.params) == {
+            "lat": "55.7603000", "lon": "37.6181000", "accept-language": "ru", "format": "jsonv2",
+            "addressdetails": "1", "zoom": "18", "layer": "address",
+        }
+        assert lookup(client, url, 55, 38) == "Берег реки"
+        for lon in (39, 39, 40, 41):
+            assert lookup(client, url, 55, lon) == ""
+        assert len(requests) == 4
+        assert all(b[0] - a[0] >= 1 for a, b in zip(requests, requests[1:], strict=False))
+        assert lookup(client, url, 55, 38) == "Берег реки"
+
+
 def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_client, monkeypatch):
     from mlsystem2.training_ui_api import _note_export
 
@@ -328,9 +393,16 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
     monkeypatch.setattr(_note_export, "_tile", tile)
     login(note_client)
     files = PREFIX + "/attachments"
+    calls = []
+
+    def lookup(_, url, lat, lon):
+        calls.append((lat, lon))
+        return "Тестовая улица, 4"
+
+    monkeypatch.setattr(_note_export, "_lookup_address", lookup)
     point = {"latitude": 53, "longitude": 32, "comment": "Общий вид\nДеталь"}
     first = note_client.post(PREFIX + "/locations", json=point).json()
-    second = note_client.post(PREFIX + "/locations", json={**point, "comment": "Берег"}).json()
+    second = note_client.post(PREFIX + "/locations", json={**point, "address": "Причал 5", "comment": "Берег"}).json()
     data = BytesIO()
     exif = Image.Exif()
     exif[274] = 6
@@ -363,13 +435,15 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
     places = note_client.get(PREFIX).json()["locations"]
     assert next(item for item in places if item["id"] == second["id"])["attachments"][0]["mark"] == mark
     exported = note_client.get(files + "/download?presentation=true")
+    assert calls == [(53, 32)]
     assert exported.status_code == 200 and exported.headers["cache-control"] == "no-store"
     with ZipFile(BytesIO(exported.content)) as archive:
         assert set(archive.namelist()) == {"1/1.png", "1/1_1.png", "2/1.png", "2/2_1.png", "Описание.txt"}
         assert archive.read("2/2_1.png") == sheet.content
         blocks = []
         for i, place in enumerate(reversed(places), 1):
-            blocks.append(f"{i}:\n" + place["comment"])
+            address = "Причал 5" if place["id"] == second["id"] else "Тестовая улица, 4"
+            blocks.append(f"{i}:\n{address}\n" + place["comment"])
             scheme = Image.open(BytesIO(archive.read(f"{i}/1.png")))
             assert scheme.size == (1280, 690) and scheme.getpixel((640, 680 // 2)) != (245, 245, 220)
             photo = Image.open(BytesIO(archive.read(f"{i}/{i}_1.png")))
@@ -426,21 +500,24 @@ def test_export_with_browser_maps_when_server_has_no_connection(note_client, mon
         raise httpx.ConnectTimeout("Нет связи")
 
     monkeypatch.setattr(_note_export, "_tile", offline)
+    monkeypatch.setattr(_note_export, "_lookup_address", lambda *_: "")
     login(note_client)
     url = PREFIX + "/attachments/download"
-    for comment in ["Берег\nОбзор", "Участок"]:
+    for comment, address in [("Берег\nОбзор", "Набережная, 4"), ("Участок", "")]:
         place = note_client.post(PREFIX + "/locations", json={
-            "latitude": 0, "longitude": 0, "comment": comment,
+            "latitude": 0, "longitude": 0, "comment": comment, "address": address,
         }).json()
     assert note_client.get(url + "?presentation=true").status_code == 503
-    filename = "16-8387968-8388263.png"
+    filename = "18-33553792-33554087.png"
     raw = BytesIO()
     Image.new("RGB", (1280, 690), "beige").save(raw, "PNG")
     assert note_client.post(url, files={"maps": ("другая.png", raw.getvalue())}).status_code == 409
     assert note_client.post(url, files={"maps": (filename, b"wrong")}).status_code == 422
     maps = {"maps": (filename, raw.getvalue(), "image/png")}
     with ZipFile(BytesIO(note_client.post(url, files=maps).content)) as archive:
-        assert archive.read("Описание.txt").decode() == "1:\r\nБерег\r\nОбзор\r\n\r\n2:\r\nУчасток\r\n"
+        assert archive.read("Описание.txt").decode() == (
+            "1:\r\nНабережная, 4\r\nБерег\r\nОбзор\r\n\r\n2:\r\nАдрес не указан\r\nУчасток\r\n"
+        )
         for i in [1, 2]:
             scheme = Image.open(BytesIO(archive.read(f"{i}/1.png")))
             assert scheme.getpixel((0, 0)) == (245, 245, 220)
@@ -448,7 +525,7 @@ def test_export_with_browser_maps_when_server_has_no_connection(note_client, mon
     result = note_client.post(url, params={"location_id": place["id"]}, files=maps)
     assert result.headers["cache-control"] == "no-store"
     with ZipFile(BytesIO(result.content)) as archive:
-        assert archive.read("Описание.txt").decode() == "2:\r\nУчасток\r\n"
+        assert archive.read("Описание.txt").decode() == "2:\r\nАдрес не указан\r\nУчасток\r\n"
     assert not (get_config().stored_files_root / "personal-note").exists()
 
 
