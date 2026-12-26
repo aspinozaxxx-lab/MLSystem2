@@ -5,7 +5,8 @@ import { NewsPage } from "./News";
 import { PersonalNoteEditor } from "./PersonalNotePage";
 
 const props = {
-  content: "", dirty: false, busy: "", attachments: [], fileProgress: "",
+  content: "", dirty: false, busy: "", attachments: [], locations: [], fileProgress: "",
+  onCamera: vi.fn(), onLocation: vi.fn(), onGallery: vi.fn(), onMark: vi.fn(), onExport: vi.fn(),
   onChange: vi.fn(), onSave: vi.fn(), onAttach: vi.fn(), onRemove: vi.fn(),
 };
 
@@ -14,6 +15,8 @@ describe("личная заметка", () => {
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} />);
     expect(html).toContain('aria-label="Текст заметки"');
     expect(html).toContain("Все изменения сохранены");
+    expect(html).toContain("Снять фото с геопривязкой");
+    expect(html).toContain("Добавить местоположение");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Сохранить/);
     expect(html).not.toContain("required=");
     expect(html).not.toContain('type="text"');
@@ -21,8 +24,20 @@ describe("личная заметка", () => {
     expect(html).toMatch(/<button[^>]*class="danger"[^>]*disabled=""[^>]*>[^]*?Удалить все файлы/);
   });
 
+  it("выводит отдельную карточку с комментарием и двумя способами добавить фото", () => {
+    const place = { id: "123", revision: 1, latitude: 0, longitude: 1, accuracy_m: null,
+      created_at: "2026-12-01T10:20:00Z", comment: "Наблюдение <тест>", attachments: [] };
+    const html = renderToStaticMarkup(<PersonalNoteEditor {...props} locations={[place]} />);
+    expect(html).toContain("Наблюдение &lt;тест&gt;");
+    expect(html).toContain("0.0000000, 1.0000000");
+    expect(html).toContain("Из галереи");
+    expect(html).toContain("Снять фото");
+    expect(html).toContain('href="/api/v1/personal-note/attachments/download?location_id=123"');
+    expect(html).toContain('href="/api/v1/personal-note/attachments/download"');
+  });
+
   it("разрешает скачать архив и удалить все вложения, когда есть файлы", () => {
-    const file = { id: "1", original_name: "карта.tif", size_bytes: 123, download_url: "/отдельный-файл" };
+    const file = { id: "1", original_name: "карта.tif", size_bytes: 123, download_url: "/отдельный-файл", mark: null };
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} attachments={[file]} />);
     expect(html).toContain('href="/api/v1/personal-note/attachments/download"');
     expect(html).toContain('href="/отдельный-файл"');
@@ -48,7 +63,7 @@ describe("личная заметка", () => {
 
   it("показывает сохранение и защищённые ссылки файлов; текст выводит без HTML", () => {
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} content="<script>текст</script>" busy="save" attachments={[{
-      id: "файл", original_name: "<b>план.txt</b>", size_bytes: 123,
+      id: "файл", original_name: "<b>план.txt</b>", size_bytes: 123, mark: null,
       download_url: "/api/v1/personal-note/attachments/файл/download",
     }]} />);
     expect(html).toContain("Сохранение…");

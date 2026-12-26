@@ -1,0 +1,153 @@
+body:has(.note-capture[open]) { overflow: hidden; }
+.note-capture {
+  width: min(660px, 100vw);
+  max-width: 100vw;
+  height: min(920px, 96dvh);
+  max-height: 100dvh;
+  padding: 14px 18px 16px;
+  border: 0;
+  border-radius: 20px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  overscroll-behavior: contain;
+}
+.note-capture[open] { display: flex; flex-direction: column; gap: 10px; }
+.note-capture::backdrop { background: rgb(5 18 42 / 72%); }
+.note-capture header, .note-position, .note-shot-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-capture header h2 { margin: 0 auto 0 0; font-size: 19px; line-height: 1.15; }
+.note-shot-count { color: var(--ok); white-space: nowrap; gap: 3px; font-size: 13px; }
+.note-finder, .note-map { position: relative; overflow: hidden; border-radius: 12px; }
+.note-finder { flex: 1 0 140px; background: #051329; color: white; }
+.note-finder video { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.note-finder > div {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+}
+.expanded .note-finder { flex: 0 0 64px; }
+.expanded .note-finder > div { display: none; }
+.note-position { justify-content: space-between; }
+.note-position > div { display: grid; gap: 3px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.note-position button { flex-shrink: 0; padding: 0 10px; gap: 5px; }
+.note-accuracy { color: var(--accent); font-weight: 600; }
+.note-accuracy.good { color: var(--ok); }
+.note-accuracy.fair { color: var(--warn); }
+.note-accuracy.poor, .note-capture [role="alert"] { color: var(--danger); margin: 0; }
+.note-finder .note-accuracy {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: white;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+.note-map { flex: 0 0 clamp(126px, 22dvh, 194px); background: var(--surface-strong); }
+.expanded .note-map { flex: 1 0 180px; }
+.note-map-layer, .note-map-expand { position: absolute; inset: 0; }
+.note-map-pin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -97%);
+  color: white;
+  fill: #cd3335;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 55%));
+}
+.note-map-expand {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 8px;
+  border: none;
+  background: transparent;
+}
+.note-map-expand span, .note-map-offline, .note-map-credit {
+  background: rgb(255 255 255 / 94%);
+  border-radius: 7px;
+  color: var(--accent);
+}
+.note-map-expand span { padding: 6px 12px; box-shadow: var(--shadow); font-weight: 600; }
+.note-map-offline { position: absolute; left: 4px; bottom: 23px; padding: 2px 6px; font-size: 11px; pointer-events: none; }
+.note-map-credit { position: absolute; right: 0; bottom: 0; padding: 0 6px; font-size: 11px; }
+.note-map .ol-zoom button { width: 44px; height: 44px; min-height: 44px; font-size: 22px; }
+.note-capture .field { gap: 4px; }
+.note-capture input, .note-capture textarea { font-size: 16px; }
+.note-capture textarea { min-height: 64px; resize: vertical; }
+.note-capture footer { display: grid; text-align: center; gap: 6px; }
+.note-shot-actions { display: flex; gap: 8px; }
+.note-capture button { touch-action: manipulation; min-height: 44px; }
+.note-capture .icon-button { min-width: 44px; }
+.note-capture footer button { flex: 1; min-height: 52px; font-size: 15px; padding: 6px 8px; }
+.note-shot-actions button { min-width: 0; gap: 5px; }
+.note-shot-actions button svg { flex-shrink: 0; }
+.note-marker { width: min(1050px, 100vw); }
+.note-marker-image {
+  position: relative;
+  flex: 1 0 145px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+  color: white;
+  background: #051329;
+}
+.note-marker-image img, .note-marker-ring { position: absolute; pointer-events: none; }
+.note-marker-image img { max-width: none; max-height: none; }
+.note-marker-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 100%;
+  border: 3px solid #ca572c;
+  box-shadow: 0 0 0 2px white, inset 0 0 0 2px white, 0 0 6px #0008;
+}
+.note-marker-tools { display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.note-marker-tools span { min-width: 42px; text-align: center; }
+.note-capture small { color: var(--muted); line-height: 1.3; font-size: 12px; }
+@media (max-width: 700px), (max-height: 580px) {
+  .note-capture {
+    height: 100dvh;
+    border-radius: 0;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .note-capture[open] { gap: 8px; }
+  .note-capture header h2 { font-size: 17px; }
+  .note-shot-actions button { font-size: 14px; padding-inline: 5px; }
+  .note-capture .note-position button { font-size: 13px; }
+  .note-capture .note-position span { overflow-wrap: anywhere; }
+  .note-capture .note-position small { line-height: 1.15; }
+  .note-capture .note-map { min-height: 0; }
+  .note-capture.expanded .note-map { flex-basis: 135px; }
+}
+@media (max-height: 540px) and (min-width: 600px) {
+  .note-capture[open] { width: 100vw; display: grid; grid-template-columns: minmax(0, 1fr) minmax(325px, 46%); grid-template-rows: auto auto 1fr auto; gap: 5px 12px; }
+  .note-capture.shoot:not(.expanded) .note-finder { grid-area: 1 / 1 / -1 / 2; }
+  .note-capture.shoot:not(.expanded) .note-map { min-height: 85px; }
+  .note-capture.expanded .note-map, .note-marker-image { grid-area: 1 / 1 / -1 / 2; }
+  .note-capture.expanded.place { grid-template-rows: auto auto auto 1fr auto; }
+  .note-capture.expanded.shoot { grid-template-rows: auto 1fr auto auto auto; }
+  .note-capture.expanded .field { gap: 0; }
+  .note-capture footer button { min-height: 44px; }
+  .note-capture.expanded footer small, .note-capture.shoot footer small { display: none; }
+  .note-capture [role="alert"] { grid-column: 2; }
+  .note-marker-tools { justify-content: flex-start; }
+  .note-marker footer { align-self: end; grid-row: 4; }
+}

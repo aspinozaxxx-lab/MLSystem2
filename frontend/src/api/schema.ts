@@ -2341,6 +2341,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/personal-note/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Location */
+        post: operations["create_location_api_v1_personal_note_locations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-note/locations/{location_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Location */
+        put: operations["edit_location_api_v1_personal_note_locations__location_id__put"];
+        post?: never;
+        /** Delete Location */
+        delete: operations["delete_location_api_v1_personal_note_locations__location_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/personal-note/attachments": {
         parameters: {
             query?: never;
@@ -2368,6 +2403,40 @@ export interface paths {
         /** Download Attachments */
         get: operations["download_attachments_api_v1_personal_note_attachments_download_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-note/attachments/{file_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Photo */
+        get: operations["preview_photo_api_v1_personal_note_attachments__file_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-note/attachments/{file_id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark Photo */
+        put: operations["mark_photo_api_v1_personal_note_attachments__file_id__mark_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2619,6 +2688,10 @@ export interface components {
              * Format: binary
              */
             archive: string;
+        };
+        /** Body_mark_photo_api_v1_personal_note_attachments__file_id__mark_put */
+        Body_mark_photo_api_v1_personal_note_attachments__file_id__mark_put: {
+            mark?: components["schemas"]["PersonalNotePhotoMark"] | null;
         };
         /** Body_post_custom_dataset_api_v1_custom_datasets_post */
         Body_post_custom_dataset_api_v1_custom_datasets_post: {
@@ -4105,6 +4178,7 @@ export interface components {
             size_bytes: number;
             /** Download Url */
             download_url: string;
+            mark: components["schemas"]["PersonalNotePhotoMark"] | null;
         };
         /** PersonalNoteInfo */
         PersonalNoteInfo: {
@@ -4114,6 +4188,59 @@ export interface components {
             revision: number;
             /** Attachments */
             attachments: components["schemas"]["PersonalNoteAttachment"][];
+            /** Locations */
+            locations: components["schemas"]["PersonalNoteLocation"][];
+        };
+        /** PersonalNoteLocation */
+        PersonalNoteLocation: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Accuracy M */
+            accuracy_m: number | null;
+            /** Comment */
+            comment: string;
+            /** Attachments */
+            attachments: components["schemas"]["PersonalNoteAttachment"][];
+        };
+        /** PersonalNoteLocationUpdate */
+        PersonalNoteLocationUpdate: {
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Accuracy M */
+            accuracy_m?: number | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Expected Revision
+             * @default 0
+             */
+            expected_revision: number;
+        };
+        /** PersonalNotePhotoMark */
+        PersonalNotePhotoMark: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** PersonalNoteUpdate */
         PersonalNoteUpdate: {
@@ -11240,9 +11367,110 @@ export interface operations {
             };
         };
     };
-    upload_attachment_api_v1_personal_note_attachments_post: {
+    create_location_api_v1_personal_note_locations_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonalNoteLocationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalNoteLocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_location_api_v1_personal_note_locations__location_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonalNoteLocationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalNoteLocation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_location_api_v1_personal_note_locations__location_id__delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_attachment_api_v1_personal_note_attachments_post: {
+        parameters: {
+            query?: {
+                location_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11275,7 +11503,10 @@ export interface operations {
     };
     download_attachments_api_v1_personal_note_attachments_download_get: {
         parameters: {
-            query?: never;
+            query?: {
+                location_id?: string | null;
+                presentation?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11289,6 +11520,84 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_photo_api_v1_personal_note_attachments__file_id__preview_get: {
+        parameters: {
+            query?: {
+                presentation?: boolean;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_photo_api_v1_personal_note_attachments__file_id__mark_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_mark_photo_api_v1_personal_note_attachments__file_id__mark_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalNoteAttachment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

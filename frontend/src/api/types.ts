@@ -2,6 +2,8 @@ import type { components } from "./schema";
 
 export type PersonalNoteInfo = components["schemas"]["PersonalNoteInfo"];
 export type PersonalNoteAttachment = components["schemas"]["PersonalNoteAttachment"];
+export type PersonalNoteLocation = components["schemas"]["PersonalNoteLocation"];
+export type PersonalNoteLocationUpdate = components["schemas"]["PersonalNoteLocationUpdate"];
 
 export type TrainingResultCommentInfo = components["schemas"]["TrainingResultCommentInfo"];
 

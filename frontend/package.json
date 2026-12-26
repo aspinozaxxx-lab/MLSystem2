@@ -13,6 +13,7 @@
   "dependencies": {
     "lucide-react": "^1.21.0",
     "ol": "^10.6.1",
+    "piexifjs": "1.0.6",
     "polygon-clipping": "0.15.7",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@emnapi/core": "^1.11.1",
     "@emnapi/runtime": "^1.11.1",
+    "@types/piexifjs": "1.0.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",

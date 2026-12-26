@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import runpy
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import func, select
 
 from mlsystem2.training_ui_api._config import get_config
@@ -19,6 +24,34 @@ from mlsystem2.training_ui_api.api import create_app
 
 
 PREFIX = "/api/v1/personal-note"
+
+
+def test_location_migration_preserves_existing_files(monkeypatch):
+    monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")
+    versions = Path(__file__).parents[1] / "migrations" / "versions"
+    initial = runpy.run_path(str(versions / "20261119_0038_personal_note.py"))
+    places = runpy.run_path(str(versions / "20261226_0040_personal_note_locations.py"))
+    with sa.create_engine("sqlite://").begin() as connection, Operations.context(MigrationContext.configure(connection)):
+        initial["upgrade"]()
+        connection.execute(sa.text("INSERT INTO personal_note VALUES (1, 'Текст', 2)"))
+        connection.execute(
+            sa.text("INSERT INTO personal_note_attachments VALUES (:id, 'Кадр.jpeg', 123)"),
+            {"id": uuid4().hex},
+        )
+        places["upgrade"]()
+        assert connection.execute(sa.text(
+            "SELECT original_name, location_id FROM personal_note_attachments"
+        )).one() == ("Кадр.jpeg", None)
+        assert connection.execute(sa.text("SELECT content, revision FROM personal_note")).one() == ("Текст", 2)
+        connection.execute(sa.text(
+            "INSERT INTO personal_note_locations (id, revision, latitude, longitude, comment) "
+            "VALUES (:id, 1, 0, 0, '')"
+        ), {"id": uuid4().hex})
+        with pytest.raises(RuntimeError, match="Откат удалит"):
+            places["downgrade"]()
+        connection.execute(sa.text("DELETE FROM personal_note_locations"))
+        places["downgrade"]()
+        assert connection.scalar(sa.text("SELECT original_name FROM personal_note_attachments")) == "Кадр.jpeg"
 
 
 @pytest.fixture
@@ -48,9 +81,16 @@ def test_only_owner_can_access_every_operation(note_client):
     operations = [
         ("GET", PREFIX, {}),
         ("PUT", PREFIX, {"json": {"content": "", "expected_revision": 0}}),
+        ("POST", PREFIX + "/locations", {"json": {"latitude": 0, "longitude": 0}}),
+        ("PUT", f"{PREFIX}/locations/{file_id}", {"json": {"latitude": 0, "longitude": 0}}),
+        ("DELETE", f"{PREFIX}/locations/{file_id}?expected_revision=1", {}),
+        ("GET", f"{PREFIX}/attachments/download?location_id={file_id}", {}),
         ("POST", PREFIX + "/attachments", {"files": {"file": ("тест.txt", b"123")}}),
         ("GET", PREFIX + "/attachments/download", {}),
         ("GET", f"{PREFIX}/attachments/{file_id}/download", {}),
+        ("GET", f"{PREFIX}/attachments/{file_id}/preview", {}),
+        ("PUT", f"{PREFIX}/attachments/{file_id}/mark", {"json": {"mark": {"x": 0, "y": 1}}}),
+        ("GET", f"{PREFIX}/attachments/download?presentation=true", {}),
         ("DELETE", f"{PREFIX}/attachments/{file_id}", {}),
     ]
     for method, path, kwargs in operations:
@@ -66,7 +106,7 @@ def test_only_owner_can_access_every_operation(note_client):
 def test_exact_text_empty_note_conflict_and_no_history(note_client):
     login(note_client, "mlsystem")
     response = note_client.get(PREFIX)
-    assert response.json() == {"content": "", "revision": 0, "attachments": []}
+    assert response.json() == {"content": "", "revision": 0, "attachments": [], "locations": []}
     assert response.headers["cache-control"] == "no-store"
     text = "  Заметка\n\tВторая строка\n<script>это текст</script>\n"
     first = note_client.put(PREFIX, json={"content": text, "expected_revision": 0})
@@ -75,7 +115,7 @@ def test_exact_text_empty_note_conflict_and_no_history(note_client):
     assert note_client.put(PREFIX, json={"content": "конфликт", "expected_revision": 0}).status_code == 409
     empty = note_client.put(PREFIX, json={"content": "", "expected_revision": 1})
     assert empty.status_code == 200
-    assert empty.json() == {"content": "", "revision": 2, "attachments": []}
+    assert empty.json() == {"content": "", "revision": 2, "attachments": [], "locations": []}
     assert note_client.put(PREFIX, json={"content": "конфликт", "expected_revision": 1}).status_code == 409
     assert note_client.get(PREFIX).json()["content"] == ""
     with create_session_factory(get_config())() as db:
@@ -172,3 +212,132 @@ def test_invalid_filename_does_not_write_file(note_client):
     response = note_client.post(PREFIX + "/attachments", files={"file": ("..", b"123")})
     assert response.status_code == 422
     assert not (get_config().stored_files_root / "personal-note").exists()
+
+
+def test_places_keep_independent_points_comments_and_unmodified_photos(note_client):
+    login(note_client)
+    places = PREFIX + "/locations"
+    files = PREFIX + "/attachments"
+    point = {"latitude": 44.1234567, "longitude": -70.1, "accuracy_m": 3.75, "comment": "Обзор"}
+    first, second = [note_client.post(places, json=point).json() for _ in range(2)]
+    saved = []
+    for location, data in [(first, b"photo"), (first, b"original"), (second, b"other")]:
+        response = note_client.post(files, params={"location_id": location["id"]},
+                                    files={"file": ("снимок.jpg", data, "image/jpeg")})
+        assert response.status_code == 201
+        saved.append(response.json())
+    assert note_client.post(files, files={"file": ("снимок.jpg", b"root")}).status_code == 201
+    location_url = f"{places}/{first['id']}"
+    update = {"latitude": -12.345, "longitude": 0, "comment": "Текст\nВторая строка", "expected_revision": 1}
+    edited = note_client.put(location_url, json=update).json()
+    assert edited["revision"] == 2 and edited["accuracy_m"] is None
+    assert edited["created_at"] == first["created_at"]
+    assert note_client.put(location_url, json=update).status_code == 409
+    assert note_client.get(saved[0]["download_url"]).content == b"photo"
+    note = note_client.get(PREFIX).json()
+    assert note["revision"] == 0 and len(note["attachments"]) == 1
+    assert len(note["locations"]) == 2 and edited in note["locations"]
+    with ZipFile(BytesIO(note_client.get(files + "/download").content)) as archive:
+        assert archive.read("снимок.jpg") == b"root"
+        assert len(archive.namelist()) == 6 and archive.testzip() is None
+        descriptions = [name for name in archive.namelist() if name.endswith("/Координаты.txt")]
+        assert len(descriptions) == 2
+        assert any("±3.75 м" in archive.read(name).decode() for name in descriptions)
+    response = note_client.get(files + "/download", params={"location_id": first["id"]})
+    with ZipFile(BytesIO(response.content)) as archive:
+        folders = {name.split("/")[0] for name in archive.namelist()}
+        assert len(folders) == 1
+        folder = folders.pop() + "/"
+        text = archive.read(folder + "Координаты.txt").decode()
+        assert "-12.3450000, 0.0000000" in text and "вручную" in text
+        assert "Текст\r\nВторая строка" in text and "Обзор" not in text
+        assert {archive.read(folder + name) for name in ("снимок.jpg", "снимок (2).jpg")} == {b"photo", b"original"}
+    assert note_client.delete(location_url + "?expected_revision=2").status_code == 409
+    for file in saved[:2]:
+        assert note_client.delete(files + "/" + file["id"]).status_code == 204
+    assert note_client.delete(location_url + "?expected_revision=1").status_code == 409
+    assert note_client.delete(location_url + "?expected_revision=2").status_code == 204
+    assert note_client.get(files + "/download", params={"location_id": first["id"]}).status_code == 404
+    assert note_client.get(saved[2]["download_url"]).content == b"other"
+
+
+def test_place_without_photos_invalid_coordinates_and_missing_location(note_client):
+    login(note_client)
+    for bad in [{"latitude": -91}, {"longitude": 181}, {"accuracy_m": -1}, {"latitude": "nan"}]:
+        assert note_client.post(PREFIX + "/locations", json={"latitude": 0, "longitude": 0, **bad}).status_code == 422
+    place = note_client.post(PREFIX + "/locations", json={"latitude": 0, "longitude": 0})
+    assert place.status_code == 201 and place.headers["cache-control"] == "no-store"
+    with ZipFile(BytesIO(note_client.get(PREFIX + "/attachments/download").content)) as archive:
+        assert len(archive.namelist()) == 1 and archive.namelist()[0].endswith("/Координаты.txt")
+    response = note_client.post(PREFIX + "/attachments", params={"location_id": str(uuid4())},
+                                files={"file": ("Кадр.jpg", b"123")})
+    assert response.status_code == 404
+    assert not list((get_config().stored_files_root / "personal-note").iterdir())
+
+
+def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_client, monkeypatch):
+    from mlsystem2.training_ui_api import _note_export
+
+    def tile(*_):
+        data = BytesIO()
+        Image.new("RGB", (256, 256), "beige").save(data, "PNG")
+        return data.getvalue()
+
+    monkeypatch.setattr(_note_export, "_tile", tile)
+    login(note_client)
+    files = PREFIX + "/attachments"
+    point = {"latitude": 53, "longitude": 32, "comment": "Общий вид\nДеталь"}
+    first = note_client.post(PREFIX + "/locations", json=point).json()
+    second = note_client.post(PREFIX + "/locations", json={**point, "comment": "Берег"}).json()
+    data = BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[270] = "original"
+    Image.new("RGB", (720, 480), "green").save(data, "JPEG", exif=exif)
+    for location in [first, second]:
+        response = note_client.post(files, params={"location_id": location["id"]},
+                                    files={"file": ("Кадр.jpeg", data.getvalue(), "image/jpeg")})
+        assert response.status_code == 201
+    image_url = files + "/" + response.json()["id"]
+    preview = note_client.get(image_url + "/preview")
+    assert preview.headers["cache-control"] == "no-store"
+    assert Image.open(BytesIO(preview.content)).size == (480, 720)
+    assert note_client.put(image_url + "/mark", json={"mark": {"x": 0, "y": 1.1}}).status_code == 422
+    mark = {"x": .96, "y": .08}
+    assert note_client.put(image_url + "/mark", json={"mark": mark}).json()["mark"] == mark
+    sheet = note_client.get(image_url + "/preview?presentation=true")
+    assert sheet.headers["content-type"] == "image/png"
+    assert Image.open(BytesIO(sheet.content)).width > 480
+    places = note_client.get(PREFIX).json()["locations"]
+    assert next(item for item in places if item["id"] == second["id"])["attachments"][0]["mark"] == mark
+    exported = note_client.get(files + "/download?presentation=true")
+    assert exported.status_code == 200 and exported.headers["cache-control"] == "no-store"
+    with ZipFile(BytesIO(exported.content)) as archive:
+        assert set(archive.namelist()) == {"1/1.png", "1/2.png", "2/1.png", "2/2.png", "Описание.txt"}
+        blocks = []
+        for i, place in enumerate(reversed(places), 1):
+            blocks.append(f"{i}:\n" + place["comment"])
+            scheme = Image.open(BytesIO(archive.read(f"{i}/1.png")))
+            assert scheme.size == (1280, 690) and scheme.getpixel((640, 680 // 2)) != (245, 245, 220)
+            photo = Image.open(BytesIO(archive.read(f"{i}/2.png")))
+            assert not photo.info and not photo.getexif()
+            assert photo.height == 720
+            assert (photo.width > 480) == (place["id"] == second["id"])
+        assert archive.read("Описание.txt").decode().replace("\r\n", "\n") == "\n\n".join(blocks) + "\n"
+    assert note_client.get(image_url + "/download").content == data.getvalue()
+    assert note_client.put(image_url + "/mark", json={"mark": None}).json()["mark"] is None
+
+
+def test_export_size_limit_and_heic_preview(tmp_path):
+    import pillow_heif
+    from mlsystem2.training_ui_api import _note_export
+
+    source = Image.effect_noise((1550, 1750), 85).convert("RGB")
+    png = _note_export._png(source)
+    assert len(png) <= 2_000_000
+    result = Image.open(BytesIO(png))
+    assert abs(result.width / result.height - source.width / source.height) < .002
+    heic = tmp_path / "без_расширения"
+    pillow_heif.from_pillow(Image.new("RGB", (256, 384), "red")).save(str(heic))
+    preview = _note_export.photo_preview(heic, "Фото.heic")
+    assert Image.open(BytesIO(preview)).size == (256, 384)

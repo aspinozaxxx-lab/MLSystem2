@@ -44,6 +44,20 @@ class PersonalNoteRow(Base):
     revision: Mapped[int] = mapped_column(Integer, default=1)
 
 
+class PersonalNoteLocationRow(Base):
+    """Место в заметке. Его координаты не заменяют геопривязку фотографий."""
+
+    __tablename__ = "personal_note_locations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float | None] = mapped_column(Float)
+    comment: Mapped[str] = mapped_column(Text, default="")
+
+
 class PersonalNoteAttachmentRow(Base):
     """Вложения единственной заметки; недоступны через общий каталог файлов."""
 
@@ -52,6 +66,10 @@ class PersonalNoteAttachmentRow(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     original_name: Mapped[str] = mapped_column(String(255))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("personal_note_locations.id"))
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    mark_x: Mapped[float | None] = mapped_column(Float)
+    mark_y: Mapped[float | None] = mapped_column(Float)
 
 
 class DatasetClassRow(Base):

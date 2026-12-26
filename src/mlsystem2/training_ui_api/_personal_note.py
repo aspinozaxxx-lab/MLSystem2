@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 import shutil
 import uuid
+from collections import defaultdict
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryFile
 from typing import BinaryIO
@@ -16,29 +18,92 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ._config import TrainingUIAPIConfig
-from ._models import PersonalNoteAttachmentRow, PersonalNoteRow
-from .contracts import PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteUpdate, TrainingUIAPIError
+from ._models import PersonalNoteAttachmentRow, PersonalNoteLocationRow, PersonalNoteRow
+from .contracts import (
+    PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
+    PersonalNotePhotoMark, PersonalNoteUpdate, TrainingUIAPIError,
+)
 
 
 class NoteConflict(TrainingUIAPIError):
     """Заметка изменена в другой вкладке."""
 
 
-def _attachments(db: Session) -> Sequence[PersonalNoteAttachmentRow]:
-    return db.scalars(
-        select(PersonalNoteAttachmentRow).order_by(
-            PersonalNoteAttachmentRow.original_name, PersonalNoteAttachmentRow.id,
-        )
-    ).all()
+class LocationMissing(TrainingUIAPIError):
+    """Местоположение больше не существует."""
+
+
+def _location(db: Session, location_id: uuid.UUID, *, lock: bool = False) -> PersonalNoteLocationRow:
+    row = db.get(PersonalNoteLocationRow, location_id, with_for_update=lock)
+    if row is None:
+        raise LocationMissing("Местоположение не найдено. Обновите заметку.")
+    return row
+
+
+def _attachments(db: Session, location_id: uuid.UUID | None = None):
+    query = select(PersonalNoteAttachmentRow).order_by(
+        PersonalNoteAttachmentRow.added_at, PersonalNoteAttachmentRow.original_name, PersonalNoteAttachmentRow.id,
+    )
+    if location_id is not None:
+        query = query.where(PersonalNoteAttachmentRow.location_id == location_id)
+    groups: dict[uuid.UUID | None, list[PersonalNoteAttachmentRow]] = defaultdict(list)
+    for row in db.scalars(query):
+        groups[row.location_id].append(row)
+    return groups
+
+
+def _locations(db: Session) -> Sequence[PersonalNoteLocationRow]:
+    return db.scalars(select(PersonalNoteLocationRow).order_by(
+        PersonalNoteLocationRow.created_at.desc(), PersonalNoteLocationRow.id,
+    )).all()
+
+
+def _location_info(row: PersonalNoteLocationRow, files: Sequence[PersonalNoteAttachmentRow]) -> PersonalNoteLocation:
+    return PersonalNoteLocation(
+        id=row.id, revision=row.revision, created_at=row.created_at,
+        latitude=row.latitude, longitude=row.longitude, accuracy_m=row.accuracy_m,
+        comment=row.comment, attachments=[attachment_info(item) for item in files],
+    )
 
 
 def note_info(db: Session) -> PersonalNoteInfo:
     row = db.get(PersonalNoteRow, 1)
+    groups = _attachments(db)
     return PersonalNoteInfo(
         content=row.content if row else "",
         revision=row.revision if row else 0,
-        attachments=[attachment_info(item) for item in _attachments(db)],
+        attachments=[attachment_info(item) for item in groups[None]],
+        locations=[_location_info(place, groups[place.id]) for place in _locations(db)],
     )
+
+
+def save_location(
+    db: Session, request: PersonalNoteLocationUpdate, location_id: uuid.UUID | None = None,
+) -> PersonalNoteLocation:
+    if location_id is None:
+        row = PersonalNoteLocationRow(revision=0)
+        db.add(row)
+    else:
+        row = _location(db, location_id, lock=True)
+    if request.expected_revision != row.revision:
+        raise NoteConflict("Местоположение уже изменено. Обновите заметку.")
+    row.latitude = request.latitude
+    row.longitude = request.longitude
+    row.accuracy_m = request.accuracy_m
+    row.comment = request.comment
+    row.revision += 1
+    db.flush()
+    return _location_info(row, _attachments(db, row.id)[row.id])
+
+
+def remove_location(db: Session, location_id: uuid.UUID, revision: int) -> None:
+    row = _location(db, location_id, lock=True)
+    if row.revision != revision or db.scalar(select(PersonalNoteAttachmentRow.id).where(
+        PersonalNoteAttachmentRow.location_id == location_id,
+    ).limit(1)) is not None:
+        raise NoteConflict("Местоположение изменилось или содержит фотографии. Обновите заметку.")
+    db.delete(row)
+    db.flush()
 
 
 def save_note(db: Session, request: PersonalNoteUpdate) -> PersonalNoteInfo:
@@ -68,6 +133,8 @@ def attachment_info(row: PersonalNoteAttachmentRow) -> PersonalNoteAttachment:
         original_name=row.original_name,
         size_bytes=row.size_bytes,
         download_url=f"/api/v1/personal-note/attachments/{row.id}/download",
+        mark=PersonalNotePhotoMark(x=row.mark_x, y=row.mark_y)
+        if row.mark_x is not None and row.mark_y is not None else None,
     )
 
 
@@ -80,28 +147,76 @@ def _archive_name(original_name: str) -> str:
     return "_" + name if PureWindowsPath(name).is_reserved() else name
 
 
-def attachment_archive(db: Session, config: TrainingUIAPIConfig) -> BinaryIO:
-    """Собирает все вложения в закрываемый временный файл, включая одноимённые."""
-    entries = [(row, _archive_name(row.original_name)) for row in _attachments(db)]
+def _write_files(
+    archive: ZipFile, config: TrainingUIAPIConfig, files: Sequence[PersonalNoteAttachmentRow],
+    folder: str = "",
+) -> None:
+    entries = [(row, _archive_name(row.original_name)) for row in files]
     reserved = {name.casefold() for _, name in entries}
+    used = {"координаты.txt"} if folder else set()
     next_number: dict[str, int] = {}
+    for row, name in entries:
+        member = name
+        key = name.casefold()
+        if key in used:
+            suffix = Path(name).suffix
+            stem = name.removesuffix(suffix)
+            number = next_number.get(key, 2)
+            while True:
+                member = f"{stem} ({number}){suffix}"
+                number += 1
+                if member.casefold() not in reserved and member.casefold() not in used:
+                    break
+            next_number[key] = number
+        used.add(member.casefold())
+        archive.write(attachment_path(config, row.id), folder + member)
+
+
+def _coordinates(place: PersonalNoteLocationRow) -> str:
+    created = place.created_at
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    accuracy = ("Точка выбрана вручную" if place.accuracy_m is None
+                else f"Оценка точности ±{place.accuracy_m:g} м")
+    return "\r\n".join([
+        f"{place.latitude:.7f}, {place.longitude:.7f}",
+        "Широта, долгота (WGS 84)", accuracy,
+        f"Дата создания {created.astimezone(timezone.utc):%d.%m.%Y %H:%M:%S} UTC",
+        "", "Комментарий", place.comment.replace("\r\n", "\n").replace("\n", "\r\n"), "",
+    ])
+
+
+def attachment_archive(
+    db: Session, config: TrainingUIAPIConfig, location_id: uuid.UUID | None = None,
+    *, presentation: bool = False,
+) -> BinaryIO:
+    """Обычные вложения в корне, каждое место со своим описанием в отдельной папке."""
+    places = [_location(db, location_id)] if location_id else _locations(db)
+    groups = _attachments(db, location_id)
+    if set(groups).difference({None, *(place.id for place in places)}):
+        raise NoteConflict("Список местоположений изменился. Повторите скачивание.")
     stream = TemporaryFile()
     try:
         with ZipFile(stream, "w") as archive:
-            for row, name in entries:
-                member = name
-                key = name.casefold()
-                number = next_number.get(key, 1)
-                if number > 1:
-                    suffix = Path(name).suffix
-                    stem = name.removesuffix(suffix)
-                    member = f"{stem} ({number}){suffix}"
-                    while member.casefold() in reserved:
-                        number += 1
-                        member = f"{stem} ({number}){suffix}"
-                    reserved.add(member.casefold())
-                next_number[key] = number + 1
-                archive.write(attachment_path(config, row.id), member)
+            if presentation:
+                from ._note_export import write_presentation
+
+                if not places:
+                    raise LocationMissing("Для экспорта добавьте местоположение.")
+                write_presentation(archive, [
+                    (place, [(attachment_path(config, row.id), attachment_info(row)) for row in groups[place.id]])
+                    for place in reversed(places)
+                ])
+            else:
+                _write_files(archive, config, groups[None])
+                reserved = {name.casefold() for name in archive.namelist()}
+                for place in places:
+                    name = f"Место {place.created_at:%Y-%m-%d_%H-%M-%S} {place.id.hex[:8]}"
+                    while name.casefold() in reserved:
+                        name += "_"
+                    reserved.add(name.casefold())
+                    archive.writestr(f"{name}/Координаты.txt", _coordinates(place))
+                    _write_files(archive, config, groups[place.id], name + "/")
         stream.seek(0)
         return stream
     except BaseException:
@@ -111,6 +226,7 @@ def attachment_archive(db: Session, config: TrainingUIAPIConfig) -> BinaryIO:
 
 def add_attachment(
     db: Session, config: TrainingUIAPIConfig, stream: BinaryIO, filename: str,
+    location_id: uuid.UUID | None = None,
 ) -> PersonalNoteAttachment:
     # Имя используется только при скачивании, физический путь определяется серверным UUID.
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
@@ -125,8 +241,11 @@ def add_attachment(
             shutil.copyfileobj(stream, destination, length=1024 * 1024)
         temporary.chmod(0o600)
         temporary.replace(path)
+        if location_id is not None:
+            _location(db, location_id, lock=True)
         row = PersonalNoteAttachmentRow(
-            id=file_id, original_name=name, size_bytes=path.stat().st_size,
+            id=file_id, original_name=name, size_bytes=path.stat().st_size, location_id=location_id,
+            added_at=datetime.now(timezone.utc) if location_id else None,
         )
         db.add(row)
         db.commit()

@@ -2061,6 +2061,40 @@
 .personal-note-files a { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .personal-note-files a span { overflow-wrap: anywhere; }
 .personal-note-files a svg, .personal-note-files small { flex-shrink: 0; }
+.personal-note > *, .note-place, .note-place > * { min-width: 0; }
+.note-place {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.note-place p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-place .personal-note-toolbar { gap: 8px; }
+.note-place .personal-note-toolbar > .danger { margin-left: auto; }
+@media (max-width: 700px), (max-height: 500px) and (max-width: 1000px) {
+  .personal-note { gap: 12px; }
+  .personal-note .personal-note-text { min-height: 32dvh; }
+  .personal-note .personal-note-toolbar { gap: 8px; }
+  .personal-note .personal-note-toolbar :is(button, a), .personal-note .personal-note-files button {
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 13px;
+    touch-action: manipulation;
+  }
+  .personal-note .personal-note-files li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 2px 6px;
+    padding: 7px;
+  }
+  .personal-note .personal-note-files li a { grid-area: 1 / 1; }
+  .personal-note .personal-note-files li small { grid-area: 2 / 1; padding-left: 24px; }
+  .personal-note .personal-note-files li button { grid-area: 1 / 2 / 3; gap: 4px; padding: 5px 8px; }
+  .personal-note .personal-note-files li button.danger { grid-column: 3; }
+  .note-place { padding: 10px; }
+}
 .home-service-link svg { flex-shrink: 0; }
 .page:has(> .templates-page) { padding-top: 20px; padding-bottom: 24px; }
 .templates-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; margin-bottom: 14px; }

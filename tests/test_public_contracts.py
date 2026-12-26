@@ -6,19 +6,33 @@ from pathlib import Path
 
 def test_personal_note_contract(monkeypatch):
     from mlsystem2.training_ui_api.api import get_openapi_schema
-    from mlsystem2.training_ui_api.contracts import PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteUpdate
+    from mlsystem2.training_ui_api.contracts import (
+        PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
+        PersonalNotePhotoMark, PersonalNoteUpdate,
+    )
 
-    assert set(PersonalNoteInfo.model_fields) == {"content", "revision", "attachments"}
+    assert set(PersonalNoteInfo.model_fields) == {"content", "revision", "attachments", "locations"}
+    point = {"latitude", "longitude", "accuracy_m", "comment"}
+    assert set(PersonalNoteLocationUpdate.model_fields) == point | {"expected_revision"}
+    assert set(PersonalNoteLocation.model_fields) == point | {"id", "revision", "created_at", "attachments"}
     assert set(PersonalNoteUpdate.model_fields) == {"content", "expected_revision"}
-    assert set(PersonalNoteAttachment.model_fields) == {"id", "original_name", "size_bytes", "download_url"}
+    assert set(PersonalNoteAttachment.model_fields) == {"id", "original_name", "size_bytes", "download_url", "mark"}
+    assert set(PersonalNotePhotoMark.model_fields) == {"x", "y"}
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")
     paths = get_openapi_schema()["paths"]
     assert {"get", "put"} <= paths["/api/v1/personal-note"].keys()
+    assert "post" in paths["/api/v1/personal-note/locations"]
+    assert {"put", "delete"} <= paths["/api/v1/personal-note/locations/{location_id}"].keys()
     assert "multipart/form-data" in paths["/api/v1/personal-note/attachments"]["post"]["requestBody"]["content"]
     assert "get" in paths["/api/v1/personal-note/attachments/{file_id}/download"]
+    assert "get" in paths["/api/v1/personal-note/attachments/{file_id}/preview"]
+    assert "put" in paths["/api/v1/personal-note/attachments/{file_id}/mark"]
     archive = paths["/api/v1/personal-note/attachments/download"]["get"]
+    for action in (archive, paths["/api/v1/personal-note/attachments"]["post"]):
+        assert any(p["name"] == "location_id" for p in action["parameters"])
     assert "application/zip" in archive["responses"]["200"]["content"]
+    assert any(p["name"] == "presentation" for p in archive["parameters"])
     assert "delete" in paths["/api/v1/personal-note/attachments/{file_id}"]
 
 

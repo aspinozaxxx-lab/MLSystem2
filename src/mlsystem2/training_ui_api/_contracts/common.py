@@ -73,6 +73,13 @@ class StoredFileInfo(BaseModel):
     download_url: str
 
 
+class PersonalNotePhotoMark(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
 class PersonalNoteAttachment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -80,6 +87,30 @@ class PersonalNoteAttachment(BaseModel):
     original_name: str
     size_bytes: int
     download_url: str
+    mark: PersonalNotePhotoMark | None
+
+
+class PersonalNoteLocationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0)
+    comment: str = ""
+    expected_revision: int = Field(default=0, ge=0)
+
+
+class PersonalNoteLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    revision: int
+    created_at: datetime
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+    comment: str
+    attachments: list[PersonalNoteAttachment]
 
 
 class PersonalNoteInfo(BaseModel):
@@ -88,6 +119,7 @@ class PersonalNoteInfo(BaseModel):
     content: str
     revision: int
     attachments: list[PersonalNoteAttachment]
+    locations: list[PersonalNoteLocation]
 
 
 class PersonalNoteUpdate(BaseModel):
@@ -131,6 +163,9 @@ __all__ = [
     "JsonDict",
     "PersonalNoteAttachment",
     "PersonalNoteInfo",
+    "PersonalNoteLocation",
+    "PersonalNoteLocationUpdate",
+    "PersonalNotePhotoMark",
     "PersonalNoteUpdate",
     "ResultStatus",
     "RuntimeProgress",
