@@ -70,6 +70,7 @@ class PersonalNoteAttachmentRow(Base):
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     mark_x: Mapped[float | None] = mapped_column(Float)
     mark_y: Mapped[float | None] = mapped_column(Float)
+    inset_zoom: Mapped[float | None] = mapped_column(Float)
 
 
 class DatasetClassRow(Base):

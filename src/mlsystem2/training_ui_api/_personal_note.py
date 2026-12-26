@@ -147,7 +147,7 @@ def attachment_info(row: PersonalNoteAttachmentRow) -> PersonalNoteAttachment:
         original_name=row.original_name,
         size_bytes=row.size_bytes,
         download_url=f"/api/v1/personal-note/attachments/{row.id}/download",
-        mark=PersonalNotePhotoMark(x=row.mark_x, y=row.mark_y)
+        mark=PersonalNotePhotoMark(x=row.mark_x, y=row.mark_y, inset_zoom=row.inset_zoom or 2)
         if row.mark_x is not None and row.mark_y is not None else None,
     )
 

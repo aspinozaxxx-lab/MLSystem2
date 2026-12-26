@@ -180,7 +180,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     } finally { pending.current = false; setBusy(""); }
   };
 
-  const saveMark = async (mark: PersonalNoteAttachment["mark"]) => {
+  const saveMark = async (mark: PersonalNoteAttachment["mark"], preview: boolean) => {
     if (!markFile || pending.current) return;
     pending.current = true;
     try {
@@ -190,7 +190,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
       const update = (item: PersonalNoteAttachment) => item.id === saved.id ? saved : item;
       setNote(current => current && { ...current, attachments: current.attachments.map(update),
         locations: current.locations.map(location => ({ ...location, attachments: location.attachments.map(update) })) });
-      setMarkFile(null);
+      setMarkFile(preview ? { ...markFile, mark: saved.mark } : null);
     } finally { pending.current = false; }
   };
 

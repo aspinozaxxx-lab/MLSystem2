@@ -200,6 +200,10 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         row = attachment(db, file_id)
         row.mark_x = mark.x if mark else None
         row.mark_y = mark.y if mark else None
+        if mark is None:
+            row.inset_zoom = None
+        elif "inset_zoom" in mark.model_fields_set:
+            row.inset_zoom = mark.inset_zoom
         db.commit()
         response.headers["Cache-Control"] = "no-store"
         return attachment_info(row)

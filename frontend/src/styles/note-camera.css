@@ -113,6 +113,16 @@ body:has(.note-capture[open]) { overflow: hidden; }
 }
 .note-marker-image img, .note-marker-ring { position: absolute; pointer-events: none; }
 .note-marker-image img { max-width: none; max-height: none; }
+.note-marker-image.assembled { cursor: grab; }
+.note-inset-frame {
+  position: absolute; left: 50%; top: 50%; pointer-events: none;
+  border: 2px solid #ca572c; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff;
+}
+.note-marker .note-inset-zoom {
+  position: absolute; top: 8px; right: 8px; padding: 0 12px; color: white; font-size: 13px;
+  font-variant-numeric: tabular-nums; background: rgb(5 19 41 / 86%); border: 1px solid #ffffff70; border-radius: 10px;
+}
+.note-marker footer small { min-height: 2.6em; }
 .note-marker-ring {
   width: 24px;
   height: 24px;

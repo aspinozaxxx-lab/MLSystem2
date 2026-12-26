@@ -12129,6 +12129,13 @@
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Y"
+          },
+          "inset_zoom": {
+            "type": "number",
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "Inset Zoom",
+            "default": 2
           }
         },
         "additionalProperties": false,

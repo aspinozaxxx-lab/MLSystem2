@@ -72,7 +72,7 @@ def _ring(draw: ImageDraw.ImageDraw, x: float, y: float, radius: float) -> None:
 
 
 def _detail(image: Image.Image, mark: PersonalNotePhotoMark) -> Image.Image:
-    """Общий план и двукратная выноска. У края смещается рамка, а не сама точка."""
+    """Общий план и выбранная выноска. У края смещается рамка, а не сама точка."""
     w, h = image.size
     side = max(1, round(min(h, w * .44)))
     gap = max(3, round(w * .006))
@@ -82,7 +82,7 @@ def _detail(image: Image.Image, mark: PersonalNotePhotoMark) -> Image.Image:
     ry = round((h - side) / 2)
     result.paste(image, (ax, 0))
     x, y = mark.x * (w - 1), mark.y * (h - 1)
-    crop = max(1, round(side / 2))
+    crop = max(1, round(side / mark.inset_zoom))
     cx = min(w - crop, max(0, round(x - crop / 2)))
     cy = min(h - crop, max(0, round(y - crop / 2)))
     detail = image.crop((cx, cy, cx + crop, cy + crop)).resize((side, side), Image.Resampling.LANCZOS)

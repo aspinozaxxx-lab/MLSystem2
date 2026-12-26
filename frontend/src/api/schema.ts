@@ -4250,6 +4250,11 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+            /**
+             * Inset Zoom
+             * @default 2
+             */
+            inset_zoom: number;
         };
         /** PersonalNoteUpdate */
         PersonalNoteUpdate: {

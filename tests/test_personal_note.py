@@ -31,6 +31,7 @@ def test_location_migration_preserves_existing_files(monkeypatch):
     versions = Path(__file__).parents[1] / "migrations" / "versions"
     initial = runpy.run_path(str(versions / "20261119_0038_personal_note.py"))
     places = runpy.run_path(str(versions / "20261226_0040_personal_note_locations.py"))
+    zoom = runpy.run_path(str(versions / "20261226_0041_photo_inset_zoom.py"))
     with sa.create_engine("sqlite://").begin() as connection, Operations.context(MigrationContext.configure(connection)):
         initial["upgrade"]()
         connection.execute(sa.text("INSERT INTO personal_note VALUES (1, 'Текст', 2)"))
@@ -39,6 +40,12 @@ def test_location_migration_preserves_existing_files(monkeypatch):
             {"id": uuid4().hex},
         )
         places["upgrade"]()
+        connection.execute(sa.text("UPDATE personal_note_attachments SET mark_x = 0.1, mark_y = 0.9"))
+        zoom["upgrade"]()
+        assert connection.execute(sa.text(
+            "SELECT mark_x, mark_y, inset_zoom FROM personal_note_attachments"
+        )).one() == (.1, .9, None)
+        zoom["downgrade"]()
         assert connection.execute(sa.text(
             "SELECT original_name, location_id FROM personal_note_attachments"
         )).one() == ("Кадр.jpeg", None)
@@ -343,8 +350,14 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
         assert image.size == (96, 144) and not image.getexif()
     assert note_client.put(image_url + "/mark", json={"mark": {"x": 0, "y": 1.1}}).status_code == 422
     mark = {"x": .96, "y": .08}
+    assert note_client.put(image_url + "/mark", json={"mark": mark}).json()["mark"] == {**mark, "inset_zoom": 2}
+    old_sheet = note_client.get(image_url + "/preview?presentation=true").content
+    for bad in (0, .99, 24.01, "NaN", "inf"):
+        assert note_client.put(image_url + "/mark", json={"mark": {**mark, "inset_zoom": bad}}).status_code == 422
+    mark["inset_zoom"] = 6.25
     assert note_client.put(image_url + "/mark", json={"mark": mark}).json()["mark"] == mark
     sheet = note_client.get(image_url + "/preview?presentation=true")
+    assert sheet.content != old_sheet
     assert sheet.headers["content-type"] == "image/png"
     assert Image.open(BytesIO(sheet.content)).width > 480
     places = note_client.get(PREFIX).json()["locations"]
@@ -353,6 +366,7 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
     assert exported.status_code == 200 and exported.headers["cache-control"] == "no-store"
     with ZipFile(BytesIO(exported.content)) as archive:
         assert set(archive.namelist()) == {"1/1.png", "1/1_1.png", "2/1.png", "2/2_1.png", "Описание.txt"}
+        assert archive.read("2/2_1.png") == sheet.content
         blocks = []
         for i, place in enumerate(reversed(places), 1):
             blocks.append(f"{i}:\n" + place["comment"])
@@ -364,6 +378,10 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
             assert (photo.width > 480) == (place["id"] == second["id"])
         assert archive.read("Описание.txt").decode().replace("\r\n", "\n") == "\n\n".join(blocks) + "\n"
     assert note_client.get(image_url + "/download").content == data.getvalue()
+    moved = {"x": .65, "y": .7}
+    assert note_client.put(image_url + "/mark", json={"mark": moved}).json()["mark"]["inset_zoom"] == 6.25
+    assert note_client.put(image_url + "/mark", json={"mark": None}).json()["mark"] is None
+    assert note_client.put(image_url + "/mark", json={"mark": moved}).json()["mark"]["inset_zoom"] == 2
     assert note_client.put(image_url + "/mark", json={"mark": None}).json()["mark"] is None
 
     # Удаление среднего фото смещает номер последнего во всех выгрузках, его идентификатор не меняется.
@@ -379,6 +397,25 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
         assert "Место 2/2_3.jpeg" not in archive.namelist()
     with ZipFile(BytesIO(note_client.get(files + "/download?presentation=true").content)) as archive:
         assert "2/2_2.png" in archive.namelist() and "2/2_3.png" not in archive.namelist()
+
+
+def test_zoom_changes_only_detail_and_keeps_marked_feature():
+    from mlsystem2.training_ui_api._note_export import _detail
+    from mlsystem2.training_ui_api.contracts import PersonalNotePhotoMark
+
+    # Полоса в 40 пикселях от центра видна при 2× и выходит за границу выноски при 8×.
+    original = Image.new("RGB", (1000, 800), "white")
+    original.paste("red", (535, 350, 545, 450))
+    for factor in (1, 2, 8, 24):
+        with _detail(original, PersonalNotePhotoMark(x=.5, y=.5, inset_zoom=factor)) as result:
+            assert result.size == (1446, 800)
+            assert result.getpixel((540, 420)) == (255, 0, 0)
+            red = [x for x in range(1010, 1440)
+                   if result.getpixel((x, 430))[0] > 230 and result.getpixel((x, 430))[1] < 30]
+            if factor <= 2:
+                assert abs(len(red) - 10 * factor) <= 2
+            else:
+                assert not red
 
 
 def test_export_with_browser_maps_when_server_has_no_connection(note_client, monkeypatch):

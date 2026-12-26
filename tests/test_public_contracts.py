@@ -17,7 +17,7 @@ def test_personal_note_contract(monkeypatch):
     assert set(PersonalNoteLocation.model_fields) == point | {"id", "revision", "created_at", "attachments"}
     assert set(PersonalNoteUpdate.model_fields) == {"content", "expected_revision"}
     assert set(PersonalNoteAttachment.model_fields) == {"id", "original_name", "size_bytes", "download_url", "mark"}
-    assert set(PersonalNotePhotoMark.model_fields) == {"x", "y"}
+    assert set(PersonalNotePhotoMark.model_fields) == {"x", "y", "inset_zoom"}
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")
     paths = get_openapi_schema()["paths"]

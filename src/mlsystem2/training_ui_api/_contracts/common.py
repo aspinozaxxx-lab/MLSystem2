@@ -78,6 +78,7 @@ class PersonalNotePhotoMark(BaseModel):
 
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
+    inset_zoom: float = Field(default=2, ge=1, le=24)
 
 
 class PersonalNoteAttachment(BaseModel):
