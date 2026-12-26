@@ -189,7 +189,8 @@ export function NotePhotoMarker({ file, onSave, onClose, onDelete }: {
         <small role="status">Сноска {savedZoom.toLocaleString("ru-RU")}× сохранена. Оригинал остался без изменений.</small>
       </> : <>
         <div className="note-shot-actions">
-          <button type="button" className={point ? "secondary" : "primary"} disabled={!changed || busy} onClick={() => void save(false)}>
+          <button type="button" className={point ? "secondary" : "primary"} disabled={busy || (!changed && Boolean(point))}
+            onClick={() => changed ? void save(false) : close()}>
             {busy ? "Сохранение…" : point ? "Сохранить метку" : "Сохранить без метки"}
           </button>
           {point && <button type="button" className="primary" disabled={busy || !size.w} onClick={() => void save(true)}>

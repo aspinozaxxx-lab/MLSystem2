@@ -198,8 +198,9 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     } finally { pending.current = false; }
   };
 
-  const upload = async (files: File[], place?: PersonalNoteLocation, photo = false, mark = false) => {
+  const upload = async (files: File[], place?: PersonalNoteLocation, source: "attachment" | "gallery" | "camera" = "attachment") => {
     if (!files.length || pending.current) return;
+    const photo = source !== "attachment";
     pending.current = true;
     setBusy("upload");
     try {
@@ -220,7 +221,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           ...current, locations: current.locations.map(item => item.id === place.id
             ? { ...item, attachments: [...item.attachments, saved] } : item),
         } : { ...current, attachments: [...current.attachments, saved] }));
-        if (mark && place && note) {
+        if (source === "camera" && place && note) {
           const number = note.locations.length - note.locations.findIndex(item => item.id === place.id);
           setMarkFile(numberedPhoto(saved, number, place.attachments.length));
         }
@@ -305,8 +306,8 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
       void upload(files);
     }} />
     {dialog && <dialog.Component mode={dialog.mode} place={activePlace} onClose={() => setDialog(null)}
-      onPhoto={(file, mark) => upload([file], activePlace, true, mark)} onLocation={saveLocation}
-      onGallery={files => upload(files, activePlace, true)}
+      onPhoto={file => upload([file], activePlace, "camera")} onLocation={saveLocation}
+      onGallery={files => upload(files, activePlace, "gallery")}
       onDelete={activePlace ? () => remove(undefined, activePlace) : undefined}
       suspended={Boolean(markFile)} progress={fileProgress} />}
     {markFile && <NotePhotoMarker file={markFile} onClose={() => setMarkFile(null)} onSave={saveMark}
