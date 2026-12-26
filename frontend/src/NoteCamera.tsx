@@ -1,6 +1,7 @@
 import { Camera, Check, Crosshair, Images, LoaderCircle, LocateFixed, MapPin, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { apiJson } from "./api/client";
 import type { PersonalNoteLocation, PersonalNoteLocationUpdate } from "./api/types";
 import { NotePositionMap } from "./NotePositionMap";
 import {
@@ -20,9 +21,11 @@ function usePosition(enabled: boolean, attempt: number) {
     if (!navigator.geolocation) { setWarning("Геолокация недоступна. Выберите точку вручную."); return; }
     let active = true;
     let expiry: number | undefined;
-    const watch = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
+    const watch = navigator.geolocation.watchPosition(({ coords, timestamp: measuredAt }) => {
       if (!active) return;
       const { latitude, longitude, accuracy } = coords;
+      // В некоторых сборках WebKit время геопозиции приходит в микросекундах.
+      const timestamp = measuredAt >= 1e14 ? measuredAt / 1000 : measuredAt;
       const value = { source: "device", latitude, longitude, accuracy, timestamp } as const;
       const now = Date.now();
       if (!usablePosition(value, now)) {
@@ -135,13 +138,47 @@ function savedPosition(place?: PersonalNoteLocation): PhotoPosition | null {
     : { latitude, longitude, source: "device", accuracy: accuracy_m, timestamp: Date.parse(place.created_at) };
 }
 
+function usePlaceAddress(point: PhotoPoint | null, place: PersonalNoteLocation | undefined, visible: boolean) {
+  const key = point ? formatPoint(point) : "";
+  const [result, setResult] = useState(() => place?.address
+    ? { key: formatPoint(place), value: place.address, manual: false } : null);
+  const current = result?.key === key ? result : null;
+  const loading = Boolean(key && !current);
+
+  useEffect(() => {
+    if (!loading || !visible) return;
+    const controller = new AbortController();
+    let active = true;
+    // Во время перетаскивания центр карты меняется на каждом кадре.
+    const delay = window.setTimeout(async () => {
+      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      try {
+        const value = await apiJson<string>("/personal-note/address", {
+          method: "POST", body: parsePoint(key), signal: controller.signal,
+        }).catch(() => "");
+        if (active) setResult(previous => previous?.key === key && previous.manual
+          ? previous : { key, value, manual: false });
+      } finally { window.clearTimeout(timeout); }
+    }, 500);
+    return () => {
+      active = false;
+      window.clearTimeout(delay);
+      controller.abort();
+    };
+  }, [key, loading, visible]);
+
+  return {
+    loading, value: current?.value ?? "", edited: current?.manual ?? false,
+    edit: (value: string) => setResult({ key, value, manual: true }),
+  };
+}
+
 export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete, onLocation, progress, suspended }: Props) {
   const photo = mode === "camera";
   const dialog = useRef<HTMLDialogElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [expanded, setExpanded] = useState(!photo);
-  const [address, setAddress] = useState(place?.address ?? "");
   const [comment, setComment] = useState(place?.comment ?? "");
   const [input, setInput] = useState<string | null>(null);
   // Точка места никогда не подставляется в кадр, даже при съёмке из его карточки.
@@ -155,7 +192,9 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const [count, setCount] = useState(0);
   const position = chosen ?? fix;
   const invalid = input !== null && !parsePoint(input);
-  const disabled = busy || (!retry && (!position || invalid || (photo && (!camera.ready || Boolean(camera.error)))));
+  const address = usePlaceAddress(photo || invalid ? null : position, place, visible);
+  const disabled = busy || address.loading ||
+    (!retry && (!position || invalid || (photo && (!camera.ready || Boolean(camera.error)))));
   const accuracy = position?.source === "device" ? Math.ceil(position.accuracy) : null;
   const level = accuracy === null ? "manual" : accuracy <= 10 ? "good" : accuracy <= 50 ? "fair" : "poor";
   const status = position ? (accuracy === null ? "Точка выбрана вручную" :
@@ -165,6 +204,12 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
     setChosen({ ...point, source: "manual" });
     setError("");
   }, []);
+
+  // Фиксируем точку места до следующего ручного выбора или нажатия «Моя позиция».
+  // Для камеры по-прежнему получаем свежие координаты каждого кадра.
+  useEffect(() => {
+    if (!photo && fix && !chosen) setChosen(fix);
+  }, [photo, fix, chosen]);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -180,7 +225,8 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const close = () => {
     if (busy) return;
     if (retry && !window.confirm("Фото не загружено. Закрыть камеру и потерять кадр?")) return;
-    if (!photo && (comment !== (place?.comment ?? "") || address !== (place?.address ?? ""))
+    if (!photo && (comment !== (place?.comment ?? "") || (address.edited && address.value !== (place?.address ?? ""))
+      || (place && position && formatPoint(place) !== formatPoint(position)))
       && !window.confirm("Закрыть без сохранения изменений?")) return;
     onClose();
   };
@@ -208,7 +254,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
         }
         if (!photo) {
           await onLocation({
-            latitude: position.latitude, longitude: position.longitude, address, comment,
+            latitude: position.latitude, longitude: position.longitude, address: address.value, comment,
             accuracy_m: position.source === "device" ? position.accuracy : null,
             expected_revision: place?.revision ?? 0,
           });
@@ -287,9 +333,11 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
       {invalid && <small role="alert">Укажите широту от −90 до 90 и долготу от −180 до 180 через запятую.</small>}
     </label>}
     {!photo && <label className="field">
-      <span>Адрес для экспорта</span>
-      <input type="text" autoComplete="off" placeholder="По координатам при экспорте" value={address}
-        disabled={busy} onChange={event => setAddress(event.target.value)} />
+      <span>Адрес</span>
+      <textarea rows={2} autoComplete="off" aria-busy={address.loading} value={address.value}
+        placeholder={!position || invalid ? "Выберите точку на карте" : address.loading ? "Определяем адрес…"
+          : address.edited ? "Введите адрес или оставьте для поиска при экспорте" : "Адрес не найден. Введите вручную"}
+        disabled={busy || !position || invalid} onChange={event => address.edit(event.target.value)} />
     </label>}
     {!photo && <label className="field">
       <span>Комментарий</span>

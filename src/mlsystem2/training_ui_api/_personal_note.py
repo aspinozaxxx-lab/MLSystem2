@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from ._config import TrainingUIAPIConfig
 from ._models import PersonalNoteAttachmentRow, PersonalNoteLocationRow, PersonalNoteRow
 from .contracts import (
-    PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
+    PersonalNoteAttachment, PersonalNoteClearRequest, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
     PersonalNotePhotoMark, PersonalNoteUpdate, TrainingUIAPIError,
 )
 
@@ -96,12 +96,12 @@ def save_location(
         row = _location(db, location_id, lock=True)
     if request.expected_revision != row.revision:
         raise NoteConflict("Местоположение уже изменено. Обновите заметку.")
+    # При правке одного комментария сохраняем адрес. У новой точки он может быть другим.
+    if "address" in request.model_fields_set or (row.latitude, row.longitude) != (request.latitude, request.longitude):
+        row.address = " ".join(request.address.split())
     row.latitude = request.latitude
     row.longitude = request.longitude
     row.accuracy_m = request.accuracy_m
-    # Автосохранение комментария и прежние клиенты не присылают адрес.
-    if "address" in request.model_fields_set:
-        row.address = " ".join(request.address.split())
     row.comment = request.comment
     row.revision += 1
     db.flush()
@@ -119,6 +119,37 @@ def remove_location(db: Session, location_id: uuid.UUID, revision: int) -> None:
         raise NoteConflict("Местоположение изменилось или содержит фотографии. Обновите заметку.")
     db.delete(row)
     db.commit()
+
+
+def clear_files_and_locations(
+    db: Session, config: TrainingUIAPIConfig, request: PersonalNoteClearRequest,
+) -> None:
+    """Удалить только подтверждённый набор, не затрагивая текст блокнота."""
+    from ._note_export import clear_address_cache
+
+    places = db.scalars(select(PersonalNoteLocationRow).order_by(PersonalNoteLocationRow.id).with_for_update()).all()
+    files = db.scalars(select(PersonalNoteAttachmentRow).order_by(PersonalNoteAttachmentRow.id).with_for_update()).all()
+    if (request.location_revisions != {row.id: row.revision for row in places}
+            or request.file_ids != {row.id for row in files}):
+        raise NoteConflict("Файлы или места изменились. Проверьте обновлённый список и повторите удаление.")
+
+    # При ошибке диска оставляем записи недоступных файлов и их места для повторного удаления.
+    failed = False
+    for file in files:
+        try:
+            attachment_path(config, file.id).unlink(missing_ok=True)
+        except OSError:
+            failed = True
+        else:
+            db.delete(file)
+    db.flush()
+    if not failed:
+        for place in places:
+            db.delete(place)
+    db.commit()
+    if failed:
+        raise NoteConflict("Не все файлы удалось удалить. Места сохранены. Повторите удаление.")
+    clear_address_cache()
 
 
 def save_note(db: Session, request: PersonalNoteUpdate) -> PersonalNoteInfo:

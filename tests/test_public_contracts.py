@@ -7,12 +7,14 @@ from pathlib import Path
 def test_personal_note_contract(monkeypatch):
     from mlsystem2.training_ui_api.api import get_openapi_schema
     from mlsystem2.training_ui_api.contracts import (
-        PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
-        PersonalNotePhotoMark, PersonalNoteUpdate,
+        PersonalNoteAttachment, PersonalNoteClearRequest, PersonalNoteInfo, PersonalNoteLocation,
+        PersonalNoteLocationUpdate, PersonalNotePhotoMark, PersonalNotePoint, PersonalNoteUpdate,
     )
 
     assert set(PersonalNoteInfo.model_fields) == {"content", "revision", "attachments", "locations"}
-    point = {"latitude", "longitude", "accuracy_m", "address", "comment"}
+    assert set(PersonalNotePoint.model_fields) == {"latitude", "longitude"}
+    assert set(PersonalNoteClearRequest.model_fields) == {"file_ids", "location_revisions"}
+    point = set(PersonalNotePoint.model_fields) | {"accuracy_m", "address", "comment"}
     assert set(PersonalNoteLocationUpdate.model_fields) == point | {"expected_revision"}
     assert set(PersonalNoteLocation.model_fields) == point | {"id", "revision", "created_at", "attachments"}
     assert set(PersonalNoteUpdate.model_fields) == {"content", "expected_revision"}
@@ -22,6 +24,8 @@ def test_personal_note_contract(monkeypatch):
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")
     paths = get_openapi_schema()["paths"]
     assert {"get", "put"} <= paths["/api/v1/personal-note"].keys()
+    assert "post" in paths["/api/v1/personal-note/address"]
+    assert "post" in paths["/api/v1/personal-note/clear-files-and-locations"]
     assert "post" in paths["/api/v1/personal-note/locations"]
     assert {"put", "delete"} <= paths["/api/v1/personal-note/locations/{location_id}"].keys()
     assert "multipart/form-data" in paths["/api/v1/personal-note/attachments"]["post"]["requestBody"]["content"]

@@ -23,6 +23,7 @@ from .contracts import PersonalNoteAttachment, PersonalNotePhotoMark
 _LIMIT = 2_000_000
 _ORANGE = "#ca572c"
 _WIDTH, _HEIGHT, _ZOOM = 1280, 690, 18
+_HEADERS = {"User-Agent": "Grovika/1.0 (+https://grovika.ru/)"}
 
 
 def _address_line(data: object) -> str:
@@ -101,6 +102,17 @@ class _AddressLookup:
 
 
 _lookup_address = _AddressLookup()
+
+
+def point_address(url: str, latitude: float, longitude: float) -> str:
+    """Поиск из окна карты и экспорт используют общий кэш и один лимит запросов."""
+    with httpx.Client(headers=_HEADERS) as client:
+        return _lookup_address(client, url, latitude, longitude)
+
+
+def clear_address_cache() -> None:
+    with _lookup_address.lock:
+        _lookup_address.cache.clear()
 
 
 def _photo(path: Path, name: str, side: int = 3200) -> Image.Image:
@@ -275,8 +287,7 @@ def write_presentation(
     *, geocoder_url: str, backgrounds: dict[str, BinaryIO] | None = None,
 ) -> None:
     descriptions = []
-    with httpx.Client(headers={"User-Agent": "Grovika/1.0 (+https://grovika.ru/)"},
-                      timeout=httpx.Timeout(8, connect=3)) as client:
+    with httpx.Client(headers=_HEADERS, timeout=httpx.Timeout(8, connect=3)) as client:
         for index, place, files in places:
             with _map(client, place, backgrounds) as scheme:
                 archive.writestr(f"{index}/1.png", _png(scheme))

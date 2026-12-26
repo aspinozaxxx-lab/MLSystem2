@@ -22,7 +22,7 @@ describe("личная заметка", () => {
     expect(html).not.toContain("required=");
     expect(html).not.toContain('type="text"');
     expect(html).not.toContain("/attachments/download");
-    expect(html).toMatch(/<button[^>]*class="danger"[^>]*disabled=""[^>]*>[^]*?Удалить все файлы/);
+    expect(html).toMatch(/<button[^>]*class="danger"[^>]*disabled=""[^>]*>[^]*?Удалить все файлы и места/);
   });
 
   it("оставляет в строке места карту, фото и камеру, а под ними редактируемое описание", () => {
@@ -55,11 +55,19 @@ describe("личная заметка", () => {
     expect(html).toContain('href="/api/v1/personal-note/attachments/download"');
     expect(html).toContain('href="/отдельный-файл"');
     expect(html).toContain("Скачать все файлы");
-    expect(html).toMatch(/<button type="button" class="danger">[^]*?Удалить все файлы/);
+    expect(html).toMatch(/<button type="button" class="danger">[^]*?Удалить все файлы и места/);
     const removing = renderToStaticMarkup(<PersonalNoteEditor {...props} attachments={[file]} busy="remove-all"
-      fileProgress="Удаление файла 1 из 2…" />);
+      fileProgress="Удаление файлов и мест…" />);
     expect(removing).not.toContain("/attachments/download");
-    expect(removing).toContain("Удаление файла 1 из 2…");
+    expect(removing).toContain("Удаление файлов и мест…");
+  });
+
+  it("разрешает удалить места без вложений", () => {
+    const html = renderToStaticMarkup(<PersonalNoteEditor {...props} locations={[{
+      id: "1", revision: 1, latitude: 0, longitude: 0, accuracy_m: null, address: "", comment: "",
+      created_at: "2026-12-27T00:00:00Z", attachments: [],
+    }]} />);
+    expect(html).toMatch(/<button type="button" class="danger">[^]*?Удалить все файлы и места/);
   });
 
   it("показывает короткое обновление о вложениях только владельцу заметки", () => {

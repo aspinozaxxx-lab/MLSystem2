@@ -22,6 +22,7 @@ from mlsystem2.training_ui_api._personal_note import (
     attachment_archive,
     attachment_info,
     attachment_path,
+    clear_files_and_locations,
     download_name,
     note_info,
     remove_attachment,
@@ -30,8 +31,8 @@ from mlsystem2.training_ui_api._personal_note import (
     save_note,
 )
 from mlsystem2.training_ui_api.contracts import (
-    PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
-    PersonalNotePhotoMark, PersonalNoteUpdate,
+    PersonalNoteAttachment, PersonalNoteClearRequest, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
+    PersonalNotePhotoMark, PersonalNotePoint, PersonalNoteUpdate,
 )
 from .common import RouteContext
 
@@ -58,6 +59,23 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
             return save_note(db, request)
         except NoteConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post(prefix + "/address", dependencies=dependencies)
+    def resolve_address(request: PersonalNotePoint, response: Response) -> str:
+        """Найти адрес выбранной на карте точки без создания места."""
+        from mlsystem2.training_ui_api._note_export import point_address
+
+        response.headers["Cache-Control"] = "no-store"
+        return point_address(ctx.config.note_geocoder_url, request.latitude, request.longitude)
+
+    @app.post(prefix + "/clear-files-and-locations", status_code=204, dependencies=dependencies)
+    def clear_note_items(request: PersonalNoteClearRequest, db: Session = Depends(ctx.get_db)) -> Response:
+        """Удалить файлы и места после сверки подтверждённого списка."""
+        try:
+            clear_files_and_locations(db, ctx.config, request)
+        except NoteConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @app.post(prefix + "/locations", response_model=PersonalNoteLocation, status_code=201, dependencies=dependencies)
     def create_location(

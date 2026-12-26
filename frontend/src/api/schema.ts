@@ -2341,6 +2341,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/personal-note/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Address
+         * @description Найти адрес выбранной на карте точки без создания места.
+         */
+        post: operations["resolve_address_api_v1_personal_note_address_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/personal-note/clear-files-and-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear Note Items
+         * @description Удалить файлы и места после сверки подтверждённого списка.
+         */
+        post: operations["clear_note_items_api_v1_personal_note_clear_files_and_locations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/personal-note/locations": {
         parameters: {
             query?: never;
@@ -4189,6 +4229,15 @@ export interface components {
             download_url: string;
             mark: components["schemas"]["PersonalNotePhotoMark"] | null;
         };
+        /** PersonalNoteClearRequest */
+        PersonalNoteClearRequest: {
+            /** File Ids */
+            file_ids: string[];
+            /** Location Revisions */
+            location_revisions: {
+                [key: string]: number;
+            };
+        };
         /** PersonalNoteInfo */
         PersonalNoteInfo: {
             /** Content */
@@ -4262,6 +4311,13 @@ export interface components {
              * @default 2
              */
             inset_zoom: number;
+        };
+        /** PersonalNotePoint */
+        PersonalNotePoint: {
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
         };
         /** PersonalNoteUpdate */
         PersonalNoteUpdate: {
@@ -11376,6 +11432,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PersonalNoteInfo"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_address_api_v1_personal_note_address_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonalNotePoint"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_note_items_api_v1_personal_note_clear_files_and_locations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonalNoteClearRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

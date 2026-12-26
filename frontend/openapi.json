@@ -6756,6 +6756,78 @@
         }
       }
     },
+    "/api/v1/personal-note/address": {
+      "post": {
+        "summary": "Resolve Address",
+        "description": "Найти адрес выбранной на карте точки без создания места.",
+        "operationId": "resolve_address_api_v1_personal_note_address_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalNotePoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "title": "Response Resolve Address Api V1 Personal Note Address Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/personal-note/clear-files-and-locations": {
+      "post": {
+        "summary": "Clear Note Items",
+        "description": "Удалить файлы и места после сверки подтверждённого списка.",
+        "operationId": "clear_note_items_api_v1_personal_note_clear_files_and_locations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalNoteClearRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/personal-note/locations": {
       "post": {
         "summary": "Create Location",
@@ -11974,6 +12046,36 @@
         ],
         "title": "PersonalNoteAttachment"
       },
+      "PersonalNoteClearRequest": {
+        "properties": {
+          "file_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "File Ids"
+          },
+          "location_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Location Revisions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_ids",
+          "location_revisions"
+        ],
+        "title": "PersonalNoteClearRequest"
+      },
       "PersonalNoteInfo": {
         "properties": {
           "content": {
@@ -12155,6 +12257,29 @@
           "y"
         ],
         "title": "PersonalNotePhotoMark"
+      },
+      "PersonalNotePoint": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "PersonalNotePoint"
       },
       "PersonalNoteUpdate": {
         "properties": {

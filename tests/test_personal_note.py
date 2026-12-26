@@ -94,6 +94,8 @@ def test_only_owner_can_access_every_operation(note_client):
     operations = [
         ("GET", PREFIX, {}),
         ("PUT", PREFIX, {"json": {"content": "", "expected_revision": 0}}),
+        ("POST", PREFIX + "/address", {"json": {"latitude": 0, "longitude": 0}}),
+        ("POST", PREFIX + "/clear-files-and-locations", {"json": {"file_ids": [], "location_revisions": {}}}),
         ("POST", PREFIX + "/locations", {"json": {"latitude": 0, "longitude": 0}}),
         ("PUT", f"{PREFIX}/locations/{file_id}", {"json": {"latitude": 0, "longitude": 0}}),
         ("DELETE", f"{PREFIX}/locations/{file_id}?expected_revision=1", {}),
@@ -323,6 +325,29 @@ def test_place_without_photos_invalid_coordinates_and_missing_location(note_clie
     assert not list((get_config().stored_files_root / "personal-note").iterdir())
 
 
+def test_resolve_address_does_not_save_places_and_uses_export_cache(note_client, monkeypatch):
+    from mlsystem2.training_ui_api import _note_export
+
+    login(note_client)
+    calls = []
+
+    def lookup(_, url, lat, lon):
+        calls.append((lat, lon))
+        return "Тестовая улица, 4" if lat == 51 else ""
+
+    monkeypatch.setattr(_note_export, "_lookup_address", lookup)
+    path = PREFIX + "/address"
+    point = {"latitude": 51, "longitude": 37}
+    for bad in ({"latitude": 91}, {"longitude": -181}, {"comment": "Обзор"}, {"latitude": "nan"}):
+        assert note_client.post(path, json={**point, **bad}).status_code == 422
+    result = note_client.post(path, json=point)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == "Тестовая улица, 4"
+    assert note_client.post(path, json={**point, "latitude": 52}).json() == ""
+    assert calls == [(51, 37), (52, 37)]
+    assert note_client.get(PREFIX).json()["locations"] == []
+
+
 def test_manual_address_survives_comment_edits_and_can_be_cleared(note_client):
     login(note_client)
     point = {"latitude": 51, "longitude": 37}
@@ -334,6 +359,65 @@ def test_manual_address_survives_comment_edits_and_can_be_cleared(note_client):
     assert edited.json()["address"] == place["address"]
     assert note_client.put(url, json={**point, "address": "", "expected_revision": 2}).json()["address"] == ""
     assert note_client.get(PREFIX).json()["locations"][0]["address"] == ""
+    moved = note_client.put(url, json={**point, "expected_revision": 3, "address": "Старый адрес"}).json()
+    assert moved["address"] == "Старый адрес"
+    assert note_client.put(url, json={**point, "latitude": 50, "expected_revision": 4}).json()["address"] == ""
+
+
+def test_clear_files_and_locations_checks_snapshot_and_preserves_notebook(note_client):
+    login(note_client)
+    original = note_client.put(PREFIX, json={"content": "Текст\nблокнота", "expected_revision": 0}).json()
+    locations = PREFIX + "/locations"
+    endpoint = PREFIX + "/clear-files-and-locations"
+    point = {"latitude": 51, "longitude": 37, "address": "Берег", "comment": "Точка"}
+    first, second = [note_client.post(locations, json=point).json() for _ in range(2)]
+    request = {"file_ids": [], "location_revisions": {first["id"]: 1, second["id"]: 1}}
+    for params in ({}, {"location_id": first["id"]}):
+        file = note_client.post(PREFIX + "/attachments", params=params, files={"file": ("Кадр.jpg", b"123")}).json()
+        request["file_ids"].append(file["id"])
+    root = get_config().stored_files_root / "personal-note"
+    assert note_client.post(endpoint, json={}).status_code == 422
+    assert note_client.post(endpoint, json={**request, "file_ids": request["file_ids"][:1]}).status_code == 409
+    assert note_client.post(endpoint, json={**request, "location_revisions": {first["id"]: 1}}).status_code == 409
+    update = note_client.put(locations + "/" + second["id"], json={**point, "expected_revision": 1})
+    assert update.status_code == 200 and note_client.post(endpoint, json=request).status_code == 409
+    assert {item.name for item in root.iterdir()} == set(request["file_ids"])
+    assert len(note_client.get(PREFIX).json()["locations"]) == 2
+    request["location_revisions"][second["id"]] = 2
+    response = note_client.post(endpoint, json=request)
+    assert response.status_code == 204 and response.headers["cache-control"] == "no-store"
+    assert not list(root.iterdir())
+    assert note_client.get(PREFIX).json() == original
+    assert note_client.get(file["download_url"]).status_code == 404
+    empty = note_client.post(locations, json=point).json()
+    assert note_client.post(endpoint, json={"file_ids": [], "location_revisions": {empty["id"]: 1}}).status_code == 204
+    assert note_client.get(PREFIX).json() == original
+
+
+def test_clear_retry_when_one_file_is_busy(note_client, monkeypatch):
+    login(note_client)
+    place = note_client.post(PREFIX + "/locations", json={"latitude": 1, "longitude": 2}).json()
+    endpoint = PREFIX + "/clear-files-and-locations"
+    ids = [note_client.post(PREFIX + "/attachments", params={"location_id": place["id"]},
+                            files={"file": ("Кадр.jpg", b"123")}).json()["id"] for _ in range(2)]
+    root = get_config().stored_files_root / "personal-note"
+    unlink = Path.unlink
+
+    def busy(path, **kwargs):
+        if path.name == ids[0]:
+            raise PermissionError("Файл занят")
+        unlink(path, **kwargs)
+
+    request = {"file_ids": ids, "location_revisions": {place["id"]: 1}}
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", busy)
+        assert note_client.post(endpoint, json=request).status_code == 409
+    remaining = note_client.get(PREFIX).json()["locations"][0]["attachments"]
+    assert [item["id"] for item in remaining] == [ids[0]]
+    assert [item.name for item in root.iterdir()] == [ids[0]]
+    assert note_client.post(endpoint, json={**request, "file_ids": ids[:1]}).status_code == 204
+    assert not list(root.iterdir())
+    assert not note_client.get(PREFIX).json()["locations"]
 
 
 def test_reverse_address_uses_only_point_caches_results_and_limits_requests(monkeypatch):

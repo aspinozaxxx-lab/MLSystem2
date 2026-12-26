@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, apiDownload, apiDownloadGet, apiForm, apiJson, downloadBlob } from "./api/client";
 import { NotePhotoMarker } from "./NotePhotoMarker";
-import type { PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate } from "./api/types";
+import type {
+  PersonalNoteAttachment, PersonalNoteClearRequest, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate,
+} from "./api/types";
 import { formatFileSize } from "./utils/format";
 
 const ENDPOINT = "/personal-note";
@@ -23,14 +25,15 @@ function numberedPhoto(file: PersonalNoteAttachment, place: number, index: numbe
 
 function useDescriptions(setNote: React.Dispatch<React.SetStateAction<PersonalNoteInfo | null>>) {
   const edits = useRef(new Map<string, PersonalNoteLocation>());
-  const sending = useRef<Promise<boolean> | null>(null);
+  const sending = useRef<Promise<Map<string, number> | null> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const [error, setError] = useState("");
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     if (sending.current) return sending.current;
-    if (!edits.current.size) return Promise.resolve(true);
+    const revisions = new Map<string, number>();
+    if (!edits.current.size) return Promise.resolve(revisions);
     setError("");
     const send = async () => {
       while (edits.current.size) {
@@ -39,6 +42,7 @@ function useDescriptions(setNote: React.Dispatch<React.SetStateAction<PersonalNo
         const saved = await apiJson<PersonalNoteLocation>(`${ENDPOINT}/locations/${id}`, {
           method: "PUT", body: { latitude, longitude, accuracy_m, comment, expected_revision: revision },
         });
+        revisions.set(id, saved.revision);
         // Пока шёл запрос, пользователь мог продолжить печатать или перейти к следующему месту.
         const latest = edits.current.get(id)!;
         if (latest.comment === comment) edits.current.delete(id);
@@ -46,11 +50,11 @@ function useDescriptions(setNote: React.Dispatch<React.SetStateAction<PersonalNo
         setNote(current => current && { ...current, locations: current.locations.map(item =>
           item.id === id ? { ...item, revision: saved.revision } : item) });
       }
-      return true;
+      return revisions;
     };
     sending.current = send().catch(reason => {
       setError(reason instanceof ApiError ? reason.message : "Описание не сохранено. Проверьте соединение.");
-      return false;
+      return null;
     }).finally(() => { sending.current = null; });
     return sending.current;
   }, [setNote]);
@@ -233,13 +237,28 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
       : [...note.attachments, ...note.locations.flatMap(item => item.attachments)];
     const message = file ? `Удалить файл «${file.original_name}» из заметки?`
       : place ? `Безвозвратно удалить местоположение, комментарий и все его фото (${files.length})?`
-      : `Безвозвратно удалить все файлы, включая фото местоположений (${files.length})? Координаты и комментарии останутся.`;
+      : `Безвозвратно удалить все файлы (${files.length}) и места (${note.locations.length}) вместе с фотографиями, адресами и комментариями? Текст блокнота останется.`;
     if (!window.confirm(message)) return;
     pending.current = true;
     setBusy(file?.id ?? place?.id ?? "remove-all");
     try {
-      if (!await flush()) return;
+      const revisions = await flush();
+      if (!revisions) return;
       await run(async () => {
+        if (!file && !place) {
+          setFileProgress("Удаление файлов и мест…");
+          const body: PersonalNoteClearRequest = {
+            file_ids: files.map(item => item.id),
+            location_revisions: Object.fromEntries(note.locations.map(item => [item.id, revisions.get(item.id) ?? item.revision])),
+          };
+          try {
+            await apiJson(`${ENDPOINT}/clear-files-and-locations`, { method: "POST", body });
+          } finally {
+            const { attachments, locations } = await apiJson<PersonalNoteInfo>(ENDPOINT);
+            setNote(current => current && { ...current, attachments, locations });
+          }
+          return;
+        }
         for (const [index, item] of files.entries()) {
           if (!file) setFileProgress(`Удаление файла ${index + 1} из ${files.length}…`);
           try {
@@ -256,7 +275,8 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           } : current);
         }
         if (place) {
-          await apiJson(`${ENDPOINT}/locations/${encodeURIComponent(place.id)}?expected_revision=${place.revision}`, { method: "DELETE" });
+          const revision = revisions.get(place.id) ?? place.revision;
+          await apiJson(`${ENDPOINT}/locations/${encodeURIComponent(place.id)}?expected_revision=${revision}`, { method: "DELETE" });
           setNote(current => current && { ...current, locations: current.locations.filter(item => item.id !== place.id) });
           setDialog(null);
         }
@@ -316,8 +336,8 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
   descriptionError: string;
   hasChanges: boolean;
 }) {
-  const hasFiles = attachments.length > 0 || locations.some(place => place.attachments.length);
-  const canDownload = (hasFiles || locations.length > 0) && !busy && !hasChanges;
+  const hasItems = attachments.length > 0 || locations.length > 0;
+  const canDownload = hasItems && !busy && !hasChanges;
   return <>
     <div className="note-heading">
       <h1>Заметки</h1>
@@ -349,8 +369,8 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
           aria-disabled={!canDownload} download target="_blank" rel="noopener" title="Скачать оригиналы с геопривязкой">
           <Download size={16} />Скачать все файлы
         </a>
-        <button type="button" className="danger" disabled={!hasFiles || Boolean(busy)} onClick={() => onRemove()}>
-          {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы
+        <button type="button" className="danger" disabled={!hasItems || Boolean(busy)} onClick={() => onRemove()}>
+          {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы и места
         </button>
         <small className="muted" role="status">{fileProgress || "Вложения сохраняются сразу"}</small>
       </div>

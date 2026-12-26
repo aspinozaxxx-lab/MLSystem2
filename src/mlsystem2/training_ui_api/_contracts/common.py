@@ -91,15 +91,25 @@ class PersonalNoteAttachment(BaseModel):
     mark: PersonalNotePhotoMark | None
 
 
-class PersonalNoteLocationUpdate(BaseModel):
+class PersonalNotePoint(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class PersonalNoteLocationUpdate(PersonalNotePoint):
     accuracy_m: float | None = Field(default=None, ge=0)
     address: str = ""
     comment: str = ""
     expected_revision: int = Field(default=0, ge=0)
+
+
+class PersonalNoteClearRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_ids: set[UUID]
+    location_revisions: dict[UUID, int]
 
 
 class PersonalNoteLocation(BaseModel):
@@ -165,10 +175,12 @@ __all__ = [
     "JobType",
     "JsonDict",
     "PersonalNoteAttachment",
+    "PersonalNoteClearRequest",
     "PersonalNoteInfo",
     "PersonalNoteLocation",
     "PersonalNoteLocationUpdate",
     "PersonalNotePhotoMark",
+    "PersonalNotePoint",
     "PersonalNoteUpdate",
     "ResultStatus",
     "RuntimeProgress",
