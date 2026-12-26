@@ -1,4 +1,4 @@
-import { Download, Maximize, Minus, Plus, X } from "lucide-react";
+import { Download, Maximize, Minus, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import type { PersonalNoteAttachment } from "./api/types";
@@ -11,10 +11,11 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const middle = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
-export function NotePhotoMarker({ file, onSave, onClose }: {
+export function NotePhotoMarker({ file, onSave, onClose, onDelete }: {
   file: PersonalNoteAttachment;
   onSave: (point: Point | null) => Promise<void>;
   onClose: () => void;
+  onDelete: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -107,9 +108,16 @@ export function NotePhotoMarker({ file, onSave, onClose }: {
   return <dialog className="note-capture note-marker ym-hide-content" aria-label="Метка на фото" ref={dialog}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header>
-      <h2>Метка на фото</h2>
+      <h2>{/^\d+_\d+(?:\.[^.]+)?$/.test(file.original_name) ? file.original_name : "Метка на фото"}</h2>
+      <a className="secondary icon-button" href={file.download_url} aria-label="Скачать оригинал" title="Скачать оригинал"
+        download={file.original_name}><Download size={18} /></a>
       {file.mark && !changed && <a className="secondary" href={preview + "?presentation=true"}
-        download={file.original_name.replace(/\.[^.]*$/, "") + " — с меткой.png"}><Download size={16}/>Скачать</a>}
+        download={file.original_name.replace(/\.[^.]*$/, "") + ".png"}>С меткой</a>}
+      <button className="danger icon-button" type="button" aria-label="Удалить фото" title="Удалить фото" disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try { await onDelete(); } finally { setBusy(false); }
+        }}><Trash2 size={18} /></button>
       <button className="ghost icon-button" type="button" aria-label="Закрыть метку" onClick={close} disabled={busy}><X /></button>
     </header>
     <div className="note-marker-image" ref={frame} onPointerDown={down} onPointerMove={move}

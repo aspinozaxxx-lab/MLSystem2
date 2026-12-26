@@ -1,4 +1,4 @@
-import { Camera, Check, Crosshair, LoaderCircle, LocateFixed, MapPin, X } from "lucide-react";
+import { Camera, Check, Crosshair, Images, LoaderCircle, LocateFixed, MapPin, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PersonalNoteLocation, PersonalNoteLocationUpdate } from "./api/types";
@@ -121,6 +121,8 @@ type Props = {
   place?: PersonalNoteLocation;
   onClose: () => void;
   onPhoto: (file: File, mark: boolean) => Promise<void>;
+  onGallery: (files: File[]) => Promise<void>;
+  onDelete?: () => Promise<void>;
   suspended: boolean;
   onLocation: (body: PersonalNoteLocationUpdate) => Promise<void>;
   progress: string;
@@ -133,9 +135,10 @@ function savedPosition(place?: PersonalNoteLocation): PhotoPosition | null {
     : { latitude, longitude, source: "device", accuracy: accuracy_m, timestamp: Date.parse(place.created_at) };
 }
 
-export function NoteCamera({ mode, place, onClose, onPhoto, onLocation, progress, suspended }: Props) {
+export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete, onLocation, progress, suspended }: Props) {
   const photo = mode === "camera";
   const dialog = useRef<HTMLDialogElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(!document.hidden);
   const [expanded, setExpanded] = useState(!photo);
   const [comment, setComment] = useState(place?.comment ?? "");
@@ -179,6 +182,17 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onLocation, progress
     if (!photo && comment !== (place?.comment ?? "") && !window.confirm("Закрыть без сохранения комментария?")) return;
     onClose();
   };
+  const addGallery = async (files: File[]) => {
+    if (busy || !files.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onGallery(files);
+      setCount(n => n + files.length);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось загрузить фото.");
+    } finally { setBusy(false); }
+  };
   const save = async (mark = false) => {
     if (busy) return;
     setBusy(true);
@@ -221,6 +235,21 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onLocation, progress
       <h2 id="note-capture-title">{photo ? (place ? "Фото для места" : "Фото с геопривязкой")
         : place ? "Местоположение" : "Новое местоположение"}</h2>
       {photo && count > 0 && <span className="note-shot-count" role="status"><Check size={16} />Сохранено {count}</span>}
+      {photo && place && <>
+        <input ref={gallery} type="file" accept="image/*,.heic,.heif" multiple hidden aria-label="Фото места из галереи"
+          onChange={event => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            void addGallery(files);
+          }} />
+        <button type="button" className="secondary icon-button" aria-label="Из галереи" title="Из галереи"
+          disabled={busy || Boolean(retry)} onClick={() => gallery.current?.click()}><Images size={19} /></button>
+      </>}
+      {!photo && onDelete && <button type="button" className="danger icon-button" aria-label="Удалить местоположение"
+        title="Удалить местоположение" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try { await onDelete(); } finally { setBusy(false); }
+        }}><Trash2 size={18} /></button>}
       <button type="button" className="ghost icon-button" aria-label="Закрыть" onClick={close} disabled={busy}><X size={21} /></button>
     </header>
     {photo && <div className="note-finder">

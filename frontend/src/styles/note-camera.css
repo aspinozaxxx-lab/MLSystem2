@@ -94,6 +94,8 @@ body:has(.note-capture[open]) { overflow: hidden; }
 .note-shot-actions button { min-width: 0; gap: 5px; }
 .note-shot-actions button svg { flex-shrink: 0; }
 .note-marker { width: min(1050px, 100vw); }
+.note-marker header h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-marker header a { min-height: 44px; padding-inline: 8px; font-size: 13px; }
 .note-marker-image {
   position: relative;
   flex: 1 0 145px;

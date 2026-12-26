@@ -6,7 +6,8 @@ import { PersonalNoteEditor } from "./PersonalNotePage";
 
 const props = {
   content: "", dirty: false, busy: "", attachments: [], locations: [], fileProgress: "",
-  onCamera: vi.fn(), onLocation: vi.fn(), onGallery: vi.fn(), onMark: vi.fn(), onExport: vi.fn(),
+  onCamera: vi.fn(), onLocation: vi.fn(), onMark: vi.fn(), onExport: vi.fn(),
+  onDescription: vi.fn(), onFlush: vi.fn(), descriptionError: "", hasChanges: false,
   onChange: vi.fn(), onSave: vi.fn(), onAttach: vi.fn(), onRemove: vi.fn(),
 };
 
@@ -15,7 +16,7 @@ describe("личная заметка", () => {
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} />);
     expect(html).toContain('aria-label="Текст заметки"');
     expect(html).toContain("Все изменения сохранены");
-    expect(html).toContain("Снять фото с геопривязкой");
+    expect(html).not.toContain("Снять фото с геопривязкой");
     expect(html).toContain("Добавить местоположение");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Сохранить/);
     expect(html).not.toContain("required=");
@@ -24,16 +25,27 @@ describe("личная заметка", () => {
     expect(html).toMatch(/<button[^>]*class="danger"[^>]*disabled=""[^>]*>[^]*?Удалить все файлы/);
   });
 
-  it("выводит отдельную карточку с комментарием и двумя способами добавить фото", () => {
+  it("оставляет в строке места карту, фото и камеру, а под ними редактируемое описание", () => {
+    const photo = { id: "фото", original_name: "Кадр.jpg", size_bytes: 123, mark: null, download_url: "/фото" };
     const place = { id: "123", revision: 1, latitude: 0, longitude: 1, accuracy_m: null,
-      created_at: "2026-12-01T10:20:00Z", comment: "Наблюдение <тест>", attachments: [] };
-    const html = renderToStaticMarkup(<PersonalNoteEditor {...props} locations={[place]} />);
+      created_at: "2026-12-01T10:20:00Z", comment: "Наблюдение <тест>", attachments: [photo] };
+    const html = renderToStaticMarkup(<PersonalNoteEditor {...props} locations={[
+      { ...place, id: "124", attachments: [photo, { ...photo, id: "второе" }] }, place,
+    ]} />);
     expect(html).toContain("Наблюдение &lt;тест&gt;");
-    expect(html).toContain("0.0000000, 1.0000000");
-    expect(html).toContain("Из галереи");
-    expect(html).toContain("Снять фото");
-    expect(html).toContain('href="/api/v1/personal-note/attachments/download?location_id=123"');
-    expect(html).toContain('href="/api/v1/personal-note/attachments/download"');
+    expect(html).not.toContain("0.0000000, 1.0000000");
+    expect(html).toContain('aria-label="Место 1 на карте"');
+    expect(html).toContain('aria-label="Снять фото для места 2"');
+    expect(html).toContain('aria-label="Описание места 1"');
+    expect(html).toContain('title="1_1.jpg"');
+    expect(html).toContain('title="2_2.jpg"');
+    expect(html).toContain("/preview?thumbnail=true");
+    expect(html).not.toContain("Кадр.jpg");
+    expect(html).not.toContain("Удалить местоположение");
+    expect(html).not.toContain("Экспорт места");
+    expect(html.match(/aria-label="Экспорт мест"/g)).toHaveLength(1);
+    expect(html).not.toContain('location_id=');
+    expect(html).not.toContain('<details class="note-book" open');
   });
 
   it("разрешает скачать архив и удалить все вложения, когда есть файлы", () => {

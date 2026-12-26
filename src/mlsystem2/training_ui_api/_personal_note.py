@@ -161,13 +161,30 @@ def _archive_name(original_name: str) -> str:
     return "_" + name if PureWindowsPath(name).is_reserved() else name
 
 
+def photo_name(place: int, photo: int, filename: str | None = None) -> str:
+    suffix = Path(_archive_name(filename)).suffix if filename else ".png"
+    return f"{place}_{photo}{suffix}"
+
+
+def download_name(db: Session, row: PersonalNoteAttachmentRow) -> str:
+    if row.location_id is None:
+        return row.original_name
+    places = _locations(db)
+    photos = _attachments(db, row.location_id)[row.location_id]
+    for i, place in enumerate(reversed(places), 1):
+        if place.id == row.location_id:
+            for j, photo in enumerate(photos, 1):
+                if photo.id == row.id:
+                    return photo_name(i, j, row.original_name)
+    raise NoteConflict("Список фотографий изменился. Обновите заметку.")
+
+
 def _write_files(
     archive: ZipFile, config: TrainingUIAPIConfig, files: Sequence[PersonalNoteAttachmentRow],
-    folder: str = "",
 ) -> None:
     entries = [(row, _archive_name(row.original_name)) for row in files]
     reserved = {name.casefold() for _, name in entries}
-    used = {"координаты.txt"} if folder else set()
+    used: set[str] = set()
     next_number: dict[str, int] = {}
     for row, name in entries:
         member = name
@@ -183,7 +200,7 @@ def _write_files(
                     break
             next_number[key] = number
         used.add(member.casefold())
-        archive.write(attachment_path(config, row.id), folder + member)
+        archive.write(attachment_path(config, row.id), member)
 
 
 def _coordinates(place: PersonalNoteLocationRow) -> str:
@@ -203,9 +220,12 @@ def attachment_archive(
     *, presentation: bool = False, backgrounds: dict[str, BinaryIO] | None = None,
 ) -> BinaryIO:
     """Обычные вложения в корне, каждое место со своим описанием в отдельной папке."""
-    places = [_location(db, location_id)] if location_id else _locations(db)
+    places = [(number, place) for number, place in enumerate(reversed(_locations(db)), 1)
+              if location_id is None or location_id == place.id]
+    if location_id is not None and not places:
+        raise LocationMissing("Местоположение не найдено. Обновите заметку.")
     groups = _attachments(db, location_id)
-    if set(groups).difference({None, *(place.id for place in places)}):
+    if set(groups).difference({None, *(place.id for _, place in places)}):
         raise NoteConflict("Список местоположений изменился. Повторите скачивание.")
     stream = TemporaryFile()
     try:
@@ -216,19 +236,21 @@ def attachment_archive(
                 if not places:
                     raise LocationMissing("Для экспорта добавьте местоположение.")
                 write_presentation(archive, [
-                    (place, [(attachment_path(config, row.id), attachment_info(row)) for row in groups[place.id]])
-                    for place in reversed(places)
+                    (number, place, [(attachment_path(config, row.id), attachment_info(row)) for row in groups[place.id]])
+                    for number, place in places
                 ], backgrounds=backgrounds)
             else:
                 _write_files(archive, config, groups[None])
                 reserved = {name.casefold() for name in archive.namelist()}
-                for place in places:
-                    name = f"Место {place.created_at:%Y-%m-%d_%H-%M-%S} {place.id.hex[:8]}"
+                for number, place in places:
+                    name = f"Место {number}"
                     while name.casefold() in reserved:
                         name += "_"
                     reserved.add(name.casefold())
                     archive.writestr(f"{name}/Координаты.txt", _coordinates(place))
-                    _write_files(archive, config, groups[place.id], name + "/")
+                    for index, row in enumerate(groups[place.id], 1):
+                        filename = photo_name(number, index, row.original_name)
+                        archive.write(attachment_path(config, row.id), f"{name}/{filename}")
         stream.seek(0)
         return stream
     except BaseException:

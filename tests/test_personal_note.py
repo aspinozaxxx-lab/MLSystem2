@@ -284,14 +284,16 @@ def test_places_keep_independent_points_comments_and_unmodified_photos(note_clie
         text = archive.read(folder + "Координаты.txt").decode()
         assert "-12.3450000, 0.0000000" in text and "вручную" in text
         assert "Текст\r\nВторая строка" in text and "Обзор" not in text
-        assert {archive.read(folder + name) for name in ("снимок.jpg", "снимок (2).jpg")} == {b"photo", b"original"}
+        assert archive.read(folder + "1_1.jpg") == b"photo"
+        assert archive.read(folder + "1_2.jpg") == b"original"
     assert note_client.delete(location_url + "?expected_revision=2").status_code == 409
     for file in saved[:2]:
         assert note_client.delete(files + "/" + file["id"]).status_code == 204
     assert note_client.delete(location_url + "?expected_revision=1").status_code == 409
     assert note_client.delete(location_url + "?expected_revision=2").status_code == 204
     assert note_client.get(files + "/download", params={"location_id": first["id"]}).status_code == 404
-    assert note_client.get(saved[2]["download_url"]).content == b"other"
+    other = note_client.get(saved[2]["download_url"])
+    assert other.content == b"other" and 'filename="1_1.jpg"' in other.headers["content-disposition"]
 
 
 def test_place_without_photos_invalid_coordinates_and_missing_location(note_client):
@@ -335,6 +337,10 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
     preview = note_client.get(image_url + "/preview")
     assert preview.headers["cache-control"] == "no-store"
     assert Image.open(BytesIO(preview.content)).size == (480, 720)
+    thumb = note_client.get(image_url + "/preview?thumbnail=true")
+    assert thumb.headers["cache-control"] == "no-store"
+    with Image.open(BytesIO(thumb.content)) as image:
+        assert image.size == (96, 144) and not image.getexif()
     assert note_client.put(image_url + "/mark", json={"mark": {"x": 0, "y": 1.1}}).status_code == 422
     mark = {"x": .96, "y": .08}
     assert note_client.put(image_url + "/mark", json={"mark": mark}).json()["mark"] == mark
@@ -346,19 +352,33 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
     exported = note_client.get(files + "/download?presentation=true")
     assert exported.status_code == 200 and exported.headers["cache-control"] == "no-store"
     with ZipFile(BytesIO(exported.content)) as archive:
-        assert set(archive.namelist()) == {"1/1.png", "1/2.png", "2/1.png", "2/2.png", "Описание.txt"}
+        assert set(archive.namelist()) == {"1/1.png", "1/1_1.png", "2/1.png", "2/2_1.png", "Описание.txt"}
         blocks = []
         for i, place in enumerate(reversed(places), 1):
             blocks.append(f"{i}:\n" + place["comment"])
             scheme = Image.open(BytesIO(archive.read(f"{i}/1.png")))
             assert scheme.size == (1280, 690) and scheme.getpixel((640, 680 // 2)) != (245, 245, 220)
-            photo = Image.open(BytesIO(archive.read(f"{i}/2.png")))
+            photo = Image.open(BytesIO(archive.read(f"{i}/{i}_1.png")))
             assert not photo.info and not photo.getexif()
             assert photo.height == 720
             assert (photo.width > 480) == (place["id"] == second["id"])
         assert archive.read("Описание.txt").decode().replace("\r\n", "\n") == "\n\n".join(blocks) + "\n"
     assert note_client.get(image_url + "/download").content == data.getvalue()
     assert note_client.put(image_url + "/mark", json={"mark": None}).json()["mark"] is None
+
+    # Удаление среднего фото смещает номер последнего во всех выгрузках, его идентификатор не меняется.
+    photos = [note_client.post(files, params={"location_id": second["id"]},
+                               files={"file": ("Кадр.jpeg", data.getvalue())}).json() for _ in range(2)]
+    last = photos[1]["download_url"]
+    assert 'filename="2_3.jpeg"' in note_client.get(last).headers["content-disposition"]
+    assert note_client.delete(files + "/" + photos[0]["id"]).status_code == 204
+    result = note_client.get(last)
+    assert result.content == data.getvalue() and 'filename="2_2.jpeg"' in result.headers["content-disposition"]
+    with ZipFile(BytesIO(note_client.get(files + "/download").content)) as archive:
+        assert archive.read("Место 2/2_2.jpeg") == data.getvalue()
+        assert "Место 2/2_3.jpeg" not in archive.namelist()
+    with ZipFile(BytesIO(note_client.get(files + "/download?presentation=true").content)) as archive:
+        assert "2/2_2.png" in archive.namelist() and "2/2_3.png" not in archive.namelist()
 
 
 def test_export_with_browser_maps_when_server_has_no_connection(note_client, monkeypatch):
@@ -391,7 +411,7 @@ def test_export_with_browser_maps_when_server_has_no_connection(note_client, mon
     result = note_client.post(url, params={"location_id": place["id"]}, files=maps)
     assert result.headers["cache-control"] == "no-store"
     with ZipFile(BytesIO(result.content)) as archive:
-        assert archive.read("Описание.txt").decode() == "1:\r\nУчасток\r\n"
+        assert archive.read("Описание.txt").decode() == "2:\r\nУчасток\r\n"
     assert not (get_config().stored_files_root / "personal-note").exists()
 
 

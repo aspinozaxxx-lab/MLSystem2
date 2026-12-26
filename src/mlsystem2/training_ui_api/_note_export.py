@@ -16,7 +16,7 @@ from cachetools import TTLCache, cached
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ._models import PersonalNoteLocationRow
-from ._personal_note import NoteConflict, NoteMapUnavailable
+from ._personal_note import NoteConflict, NoteMapUnavailable, photo_name
 from .contracts import PersonalNoteAttachment, PersonalNotePhotoMark
 
 _LIMIT = 2_000_000
@@ -24,7 +24,7 @@ _ORANGE = "#ca572c"
 _WIDTH, _HEIGHT, _ZOOM = 1280, 690, 16
 
 
-def _photo(path: Path, name: str) -> Image.Image:
+def _photo(path: Path, name: str, side: int = 3200) -> Image.Image:
     try:
         with path.open("rb") as stream:
             if stream.read(12)[4:8] == b"ftyp":
@@ -35,7 +35,7 @@ def _photo(path: Path, name: str) -> Image.Image:
                 stream.seek(0)
                 source = Image.open(stream, formats=["JPEG", "PNG", "WEBP", "TIFF", "BMP", "GIF"])
             with source:
-                source.thumbnail((3200, 3200), Image.Resampling.LANCZOS)
+                source.thumbnail((side, side), Image.Resampling.LANCZOS)
                 ImageOps.exif_transpose(source, in_place=True)
                 return source.convert("RGB")
     except FileNotFoundError:
@@ -44,11 +44,11 @@ def _photo(path: Path, name: str) -> Image.Image:
         raise ValueError(f"Не удалось прочитать фотографию «{name}».") from exc
 
 
-def photo_preview(path: Path, name: str) -> bytes:
+def photo_preview(path: Path, name: str, *, thumbnail: bool = False) -> bytes:
     result = BytesIO()
-    with _photo(path, name) as image:
+    with _photo(path, name, 144 if thumbnail else 3200) as image:
         image.info.clear()
-        image.save(result, "JPEG", quality=94)
+        image.save(result, "JPEG", quality=78 if thumbnail else 94)
     return result.getvalue()
 
 
@@ -192,17 +192,17 @@ def _map(
 
 def write_presentation(
     archive: ZipFile,
-    places: list[tuple[PersonalNoteLocationRow, list[tuple[Path, PersonalNoteAttachment]]]],
+    places: list[tuple[int, PersonalNoteLocationRow, list[tuple[Path, PersonalNoteAttachment]]]],
     *, backgrounds: dict[str, BinaryIO] | None = None,
 ) -> None:
     descriptions = []
     with httpx.Client(headers={"User-Agent": "Grovika/1.0 (+https://grovika.ru/)"},
                       timeout=httpx.Timeout(8, connect=3)) as client:
-        for index, (place, files) in enumerate(places, 1):
+        for index, place, files in places:
             comment = place.comment.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
             descriptions.append(f"{index}:\r\n{comment}")
             with _map(client, place, backgrounds) as scheme:
                 archive.writestr(f"{index}/1.png", _png(scheme))
-            for number, (path, file) in enumerate(files, 2):
-                archive.writestr(f"{index}/{number}.png", photo_sheet(path, file))
+            for number, (path, file) in enumerate(files, 1):
+                archive.writestr(f"{index}/{photo_name(index, number)}", photo_sheet(path, file))
     archive.writestr("Описание.txt", "\r\n\r\n".join(descriptions) + "\r\n")

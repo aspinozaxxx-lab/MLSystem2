@@ -22,6 +22,7 @@ from mlsystem2.training_ui_api._personal_note import (
     attachment_archive,
     attachment_info,
     attachment_path,
+    download_name,
     note_info,
     remove_attachment,
     remove_location,
@@ -172,14 +173,15 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         }}},
     )
     def preview_photo(
-        file_id: uuid.UUID, presentation: bool = False, db: Session = Depends(ctx.get_db),
+        file_id: uuid.UUID, presentation: bool = False, thumbnail: bool = False, db: Session = Depends(ctx.get_db),
     ) -> Response:
         from mlsystem2.training_ui_api._note_export import photo_preview, photo_sheet
 
         row = attachment(db, file_id)
         path = attachment_path(ctx.config, file_id)
         try:
-            data = photo_sheet(path, attachment_info(row)) if presentation else photo_preview(path, row.original_name)
+            data = (photo_sheet(path, attachment_info(row)) if presentation
+                    else photo_preview(path, row.original_name, thumbnail=thumbnail))
         except FileNotFoundError as exc:
             raise HTTPException(404, "Файл вложения не найден") from exc
         except ValueError as exc:
@@ -208,8 +210,12 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         path = attachment_path(ctx.config, row.id)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Файл вложения не найден")
+        try:
+            name = download_name(db, row)
+        except NoteConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         return FileResponse(
-            path, filename=row.original_name, media_type="application/octet-stream",
+            path, filename=name, media_type="application/octet-stream",
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 

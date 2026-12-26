@@ -1,5 +1,5 @@
-import { Camera, Crosshair, Download, FolderDown, Images, LoaderCircle, MapPin, MapPinPlus, Paperclip, Save, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Camera, ChevronDown, Crosshair, Download, FolderDown, ImageOff, LoaderCircle, MapPin, NotebookPen, Paperclip, Plus, Save, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, apiDownload, apiDownloadGet, apiForm, apiJson, downloadBlob } from "./api/client";
 import { NotePhotoMarker } from "./NotePhotoMarker";
@@ -8,13 +8,67 @@ import { formatFileSize } from "./utils/format";
 
 const ENDPOINT = "/personal-note";
 const locationQuery = (place?: PersonalNoteLocation) => place ? `?location_id=${encodeURIComponent(place.id)}` : "";
-const archiveUrl = (place?: PersonalNoteLocation) => `/api/v1${ENDPOINT}/attachments/download${locationQuery(place)}`;
+const archiveUrl = `/api/v1${ENDPOINT}/attachments/download`;
 type Dialog = {
   Component: typeof import("./NoteCamera").NoteCamera;
   mode: "camera" | "location";
-  place?: PersonalNoteLocation;
+  placeId?: string;
 };
 type Runner = <T>(operation: () => Promise<T>) => Promise<T | undefined>;
+
+function numberedPhoto(file: PersonalNoteAttachment, place: number, index: number) {
+  const suffix = file.original_name.match(/\.[^.]+$/)?.[0] ?? "";
+  return { ...file, original_name: `${place}_${index + 1}${suffix}` };
+}
+
+function useDescriptions(setNote: React.Dispatch<React.SetStateAction<PersonalNoteInfo | null>>) {
+  const edits = useRef(new Map<string, PersonalNoteLocation>());
+  const sending = useRef<Promise<boolean> | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [error, setError] = useState("");
+
+  const flush = useCallback(() => {
+    window.clearTimeout(timer.current);
+    if (sending.current) return sending.current;
+    if (!edits.current.size) return Promise.resolve(true);
+    setError("");
+    const send = async () => {
+      while (edits.current.size) {
+        const [id, place] = edits.current.entries().next().value!;
+        const { latitude, longitude, accuracy_m, comment, revision } = place;
+        const saved = await apiJson<PersonalNoteLocation>(`${ENDPOINT}/locations/${id}`, {
+          method: "PUT", body: { latitude, longitude, accuracy_m, comment, expected_revision: revision },
+        });
+        // Пока шёл запрос, пользователь мог продолжить печатать или перейти к следующему месту.
+        const latest = edits.current.get(id)!;
+        if (latest.comment === comment) edits.current.delete(id);
+        else edits.current.set(id, { ...latest, revision: saved.revision });
+        setNote(current => current && { ...current, locations: current.locations.map(item =>
+          item.id === id ? { ...item, revision: saved.revision } : item) });
+      }
+      return true;
+    };
+    sending.current = send().catch(reason => {
+      setError(reason instanceof ApiError ? reason.message : "Описание не сохранено. Проверьте соединение.");
+      return false;
+    }).finally(() => { sending.current = null; });
+    return sending.current;
+  }, [setNote]);
+
+  const edit = (place: PersonalNoteLocation, comment: string) => {
+    edits.current.set(place.id, { ...(edits.current.get(place.id) ?? place), comment });
+    setNote(current => current && { ...current, locations: current.locations.map(item =>
+      item.id === place.id ? { ...item, comment } : item) });
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 550);
+  };
+  useEffect(() => {
+    const hide = () => { if (document.hidden) void flush(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => { window.clearTimeout(timer.current); document.removeEventListener("visibilitychange", hide); };
+  }, [flush]);
+  return { edits, edit, flush, error };
+}
 
 export function PersonalNotePage({ run, registerRouteGuard }: {
   run: Runner;
@@ -28,8 +82,8 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [markFile, setMarkFile] = useState<PersonalNoteAttachment | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const gallery = useRef<HTMLInputElement>(null);
-  const galleryPlace = useRef<PersonalNoteLocation | undefined>(undefined);
+  const { edits, edit, flush, error } = useDescriptions(setNote);
+  const activePlace = note?.locations.find(item => item.id === dialog?.placeId);
   const pending = useRef(false);
   const dirty = note !== null && draft !== note.content;
 
@@ -52,10 +106,10 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           ?.dispatchEvent(new Event("cancel", { cancelable: true }));
         return false;
       }
-      return !dirty || window.confirm("В заметке есть несохранённые изменения. Покинуть страницу?");
+      return (!dirty && !edits.current.size) || window.confirm("В заметке есть несохранённые изменения. Покинуть страницу?");
     });
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty && !pending.current && !dialog && !markFile) return;
+      if (!dirty && !edits.current.size && !pending.current && !dialog && !markFile) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -64,13 +118,14 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
       registerRouteGuard(null);
       window.removeEventListener("beforeunload", beforeUnload);
     };
-  }, [dirty, dialog, markFile, registerRouteGuard]);
+  }, [dirty, dialog, markFile, registerRouteGuard, edits]);
 
   const save = async () => {
     if (!note || !dirty || pending.current) return;
     pending.current = true;
     setBusy("save");
     try {
+      if (!await flush()) return;
       const saved = await run(() => apiJson<PersonalNoteInfo>(ENDPOINT, {
         method: "PUT", body: { content: draft, expected_revision: note.revision },
       }));
@@ -83,16 +138,17 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     pending.current = true;
     setBusy(mode);
     try {
+      if (!await flush()) return;
       const loaded = await run(async () => {
         try { return await import("./NoteCamera"); }
         catch { throw new Error("Не удалось загрузить карту. Проверьте соединение и повторите."); }
       });
-      if (loaded) setDialog({ Component: loaded.NoteCamera, mode, place });
+      if (loaded) setDialog({ Component: loaded.NoteCamera, mode, placeId: place?.id });
     } finally { pending.current = false; setBusy(""); }
   };
 
   const saveLocation = async (body: PersonalNoteLocationUpdate) => {
-    const place = dialog?.place;
+    const place = activePlace;
     pending.current = true;
     try {
       const saved = await apiJson<PersonalNoteLocation>(
@@ -106,17 +162,18 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     } finally { pending.current = false; }
   };
 
-  const exportPlaces = async (place?: PersonalNoteLocation) => {
+  const exportPlaces = async () => {
     if (pending.current || !note) return;
     pending.current = true;
-    setBusy(place ? "export-" + place.id : "export");
+    setBusy("export");
     try {
+      if (!await flush()) return;
       await run(async () => {
-        const path = `${ENDPOINT}/attachments/download${locationQuery(place)}`;
-        const zip = await apiDownloadGet(path + (place ? "&" : "?") + "presentation=true").catch(async error => {
+        const path = `${ENDPOINT}/attachments/download`;
+        const zip = await apiDownloadGet(path + "?presentation=true").catch(async error => {
           if (!(error instanceof ApiError) || error.status !== 503) throw error;
           const { noteMaps } = await import("./utils/noteMap");
-          return apiDownload(path, await noteMaps(place ? [place] : note.locations));
+          return apiDownload(path, await noteMaps(note.locations));
         });
         downloadBlob(zip.blob, zip.filename);
       });
@@ -159,7 +216,10 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           ...current, locations: current.locations.map(item => item.id === place.id
             ? { ...item, attachments: [...item.attachments, saved] } : item),
         } : { ...current, attachments: [...current.attachments, saved] }));
-        if (mark) setMarkFile(saved);
+        if (mark && place && note) {
+          const number = note.locations.length - note.locations.findIndex(item => item.id === place.id);
+          setMarkFile(numberedPhoto(saved, number, place.attachments.length));
+        }
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) await run(async () => { throw error; });
@@ -178,6 +238,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     pending.current = true;
     setBusy(file?.id ?? place?.id ?? "remove-all");
     try {
+      if (!await flush()) return;
       await run(async () => {
         for (const [index, item] of files.entries()) {
           if (!file) setFileProgress(`Удаление файла ${index + 1} из ${files.length}…`);
@@ -186,6 +247,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           } catch (error) {
             if (!(error instanceof ApiError && error.status === 404)) throw error;
           }
+          if (file) setMarkFile(null);
           setNote(current => current ? {
             ...current, attachments: current.attachments.filter(attachment => attachment.id !== item.id),
             locations: current.locations.map(location => ({
@@ -196,6 +258,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
         if (place) {
           await apiJson(`${ENDPOINT}/locations/${encodeURIComponent(place.id)}?expected_revision=${place.revision}`, { method: "DELETE" });
           setNote(current => current && { ...current, locations: current.locations.filter(item => item.id !== place.id) });
+          setDialog(null);
         }
         if (!file) {
           const { attachments, locations } = await apiJson<PersonalNoteInfo>(ENDPOINT);
@@ -207,34 +270,33 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
 
   if (!note) return <p role="status">{loadFailed ? "Не удалось загрузить заметку. Обновите страницу, чтобы повторить." : "Загрузка заметки…"}</p>;
   return <section className="personal-note ym-hide-content">
-    <h1>Заметки</h1>
     <PersonalNoteEditor
       content={draft} dirty={dirty} busy={busy} attachments={note.attachments} fileProgress={fileProgress}
       onChange={setDraft} onSave={() => void save()} onAttach={() => fileInput.current?.click()}
       locations={note.locations} onCamera={place => void open("camera", place)}
       onLocation={place => void open("location", place)} onRemove={(file, place) => void remove(file, place)}
-      onGallery={place => { galleryPlace.current = place; gallery.current?.click(); }}
-      onMark={setMarkFile} onExport={place => void exportPlaces(place)}
+      onMark={setMarkFile} onExport={() => void exportPlaces()}
+      onDescription={edit} onFlush={() => void flush()} descriptionError={error}
+      hasChanges={edits.current.size > 0}
     />
     <input ref={fileInput} type="file" multiple hidden aria-label="Выбрать файлы для заметки" onChange={event => {
       const files = Array.from(event.target.files ?? []);
       event.target.value = "";
       void upload(files);
     }} />
-    <input ref={gallery} type="file" accept="image/*,.heic,.heif" multiple hidden aria-label="Фото места из галереи" onChange={event => {
-      const files = Array.from(event.target.files ?? []);
-      event.target.value = "";
-      if (galleryPlace.current) void upload(files, galleryPlace.current);
-    }} />
-    {dialog && <dialog.Component mode={dialog.mode} place={dialog.place} onClose={() => setDialog(null)}
-      onPhoto={(file, mark) => upload([file], dialog.place, true, mark)} onLocation={saveLocation}
+    {dialog && <dialog.Component mode={dialog.mode} place={activePlace} onClose={() => setDialog(null)}
+      onPhoto={(file, mark) => upload([file], activePlace, true, mark)} onLocation={saveLocation}
+      onGallery={files => upload(files, activePlace, true)}
+      onDelete={activePlace ? () => remove(undefined, activePlace) : undefined}
       suspended={Boolean(markFile)} progress={fileProgress} />}
-    {markFile && <NotePhotoMarker file={markFile} onClose={() => setMarkFile(null)} onSave={saveMark} />}
+    {markFile && <NotePhotoMarker file={markFile} onClose={() => setMarkFile(null)} onSave={saveMark}
+      onDelete={() => remove(markFile)} />}
   </section>;
 }
 
 export function PersonalNoteEditor({ content, dirty, busy, attachments, locations, fileProgress, onChange,
-  onSave, onAttach, onCamera, onLocation, onGallery, onRemove, onMark, onExport }: {
+  onSave, onAttach, onCamera, onLocation, onRemove, onMark, onExport,
+  onDescription, onFlush, descriptionError, hasChanges }: {
   content: string;
   dirty: boolean;
   busy: string;
@@ -244,80 +306,100 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
   onChange: (content: string) => void;
   onSave: () => void;
   onAttach: () => void;
-  onCamera: (place?: PersonalNoteLocation) => void;
+  onCamera: (place: PersonalNoteLocation) => void;
   onLocation: (place?: PersonalNoteLocation) => void;
-  onGallery: (place: PersonalNoteLocation) => void;
   onMark: (file: PersonalNoteAttachment) => void;
-  onExport: (place?: PersonalNoteLocation) => void;
+  onExport: () => void;
   onRemove: (file?: PersonalNoteAttachment, place?: PersonalNoteLocation) => void;
+  onDescription: (place: PersonalNoteLocation, comment: string) => void;
+  onFlush: () => void;
+  descriptionError: string;
+  hasChanges: boolean;
 }) {
   const hasFiles = attachments.length > 0 || locations.some(place => place.attachments.length);
-  const canDownload = (hasFiles || locations.length > 0) && !busy;
+  const canDownload = (hasFiles || locations.length > 0) && !busy && !hasChanges;
   return <>
-    <div className="personal-note-toolbar">
-      <button type="button" className="primary" disabled={!dirty || Boolean(busy)} onClick={onSave}>
-        {busy === "save" ? <LoaderCircle size={16} className="status-spinner" /> : <Save size={16} />}Сохранить
+    <div className="note-heading">
+      <h1>Заметки</h1>
+      <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onLocation()}
+        aria-label="Добавить местоположение"><Plus size={18} />Место</button>
+      <button className="primary" type="button" disabled={!locations.length || Boolean(busy)} onClick={onExport}
+        aria-label="Экспорт мест" title="Скачать карты, фотографии и описания всех мест">
+        {busy === "export" ? <LoaderCircle size={17} className="status-spinner" /> : <FolderDown size={17} />}Экспорт
       </button>
-      <span className={dirty ? "personal-note-status changed" : "personal-note-status muted"} role="status" aria-live="polite">
-        {busy === "save" ? "Сохранение…" : dirty ? "Есть несохранённые изменения" : "Все изменения сохранены"}
-      </span>
     </div>
-    <textarea className="personal-note-text" aria-label="Текст заметки" value={content}
-      onChange={event => onChange(event.target.value)} spellCheck={false} />
-    <div className="personal-note-toolbar">
-      <button type="button" className="secondary" disabled={Boolean(busy)} onClick={onAttach}><Paperclip size={16} />Прикрепить файлы</button>
-      <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onCamera()}>
-        {busy === "camera" ? <LoaderCircle size={16} className="status-spinner" /> : <Camera size={16} />}Снять фото с геопривязкой
-      </button>
-      <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => onLocation()}>
-        <MapPinPlus size={16} />Добавить местоположение
-      </button>
-      {locations.length > 0 && <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => onExport()}>
-        <FolderDown size={16} />{busy === "export" ? "Сборка комплекта…" : "Экспорт мест"}
-      </button>}
-      <a className="secondary" href={canDownload ? archiveUrl() : undefined}
-        aria-disabled={!canDownload} download target="_blank" rel="noopener" title="Скачать файлы и папки местоположений одним архивом">
-        <Download size={16} />Скачать все файлы
-      </a>
-      <button type="button" className="danger" disabled={!hasFiles || Boolean(busy)} onClick={() => onRemove()}>
-        {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы
-      </button>
-      <small className="muted" role="status">{fileProgress || "Вложения сохраняются сразу"}</small>
-    </div>
-    {locations.length > 0 && <small className="muted">Экспорт мест собирает схемы, фото и общий файл описаний. Скачивание сохраняет оригиналы с геопривязкой.</small>}
-    {locations.map((place, index) => <article className="note-place" key={place.id}>
+    <details className="note-book" open={!locations.length}>
+      <summary><NotebookPen size={16} />Блокнот и файлы
+        {dirty && <span className="personal-note-status changed">Есть изменения</span>}
+        <ChevronDown size={16} />
+      </summary>
       <div className="personal-note-toolbar">
-        <strong>Место {locations.length - index}</strong>
-        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onLocation(place)}>
-          <MapPin size={16} />{place.latitude.toFixed(7)}, {place.longitude.toFixed(7)}
+        <button type="button" className="primary" disabled={!dirty || Boolean(busy)} onClick={onSave}>
+          {busy === "save" ? <LoaderCircle size={16} className="status-spinner" /> : <Save size={16} />}Сохранить
         </button>
-        <small className="muted">{new Date(place.created_at).toLocaleString("ru-RU")} · {place.accuracy_m === null
-          ? "Вручную" : `±${Math.ceil(place.accuracy_m)} м`} · Фото {place.attachments.length}</small>
+        <span className={dirty ? "personal-note-status changed" : "personal-note-status muted"} role="status" aria-live="polite">
+          {busy === "save" ? "Сохранение…" : dirty ? "Есть несохранённые изменения" : "Все изменения сохранены"}
+        </span>
       </div>
-      {place.comment && <p>{place.comment}</p>}
+      <textarea className="personal-note-text" aria-label="Текст заметки" value={content}
+        onChange={event => onChange(event.target.value)} spellCheck={false} />
       <div className="personal-note-toolbar">
-        <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => onCamera(place)}>
-          <Camera size={16} />Снять фото
-        </button>
-        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onGallery(place)}>
-          <Images size={16} />Из галереи
-        </button>
-        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onLocation(place)}>Карта и комментарий</button>
-        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onExport(place)}>
-          <FolderDown size={16} />{busy === "export-" + place.id ? "Сборка комплекта…" : "Экспорт места"}
-        </button>
-        <a className="secondary" href={busy ? undefined : archiveUrl(place)} aria-disabled={Boolean(busy)} download target="_blank" rel="noopener">
-          <Download size={16} />Скачать место
+        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={onAttach}><Paperclip size={16} />Прикрепить файлы</button>
+        <a className="secondary" href={canDownload ? archiveUrl : undefined}
+          aria-disabled={!canDownload} download target="_blank" rel="noopener" title="Скачать оригиналы с геопривязкой">
+          <Download size={16} />Скачать все файлы
         </a>
-        <button type="button" className="icon-button danger" disabled={Boolean(busy)}
-          aria-label="Удалить местоположение" title="Удалить местоположение" onClick={() => onRemove(undefined, place)}>
-          <Trash2 size={16} />
+        <button type="button" className="danger" disabled={!hasFiles || Boolean(busy)} onClick={() => onRemove()}>
+          {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы
         </button>
+        <small className="muted" role="status">{fileProgress || "Вложения сохраняются сразу"}</small>
       </div>
-      <NoteFiles attachments={place.attachments} busy={busy} onRemove={onRemove} onMark={onMark} />
-    </article>)}
-    <NoteFiles attachments={attachments} busy={busy} onRemove={onRemove} onMark={onMark} />
+      <NoteFiles attachments={attachments} busy={busy} onRemove={onRemove} onMark={onMark} />
+    </details>
+    {descriptionError && <div className="note-description-error" role="alert">
+      {descriptionError} <button type="button" className="secondary" onClick={onFlush}>Повторить</button>
+    </div>}
+    {locations.map((place, index) => {
+      const number = locations.length - index;
+      return <article className="note-place" key={place.id} aria-label={`Место ${number}`}>
+        <div className="note-place-row">
+          <strong>Место {number}</strong>
+          <button type="button" className="note-pin" disabled={Boolean(busy)} onClick={() => onLocation(place)}
+            aria-label={`Место ${number} на карте`} title="Открыть карту"><MapPin size={20} /></button>
+          <div className="note-images">
+            {place.attachments.map((file, i) => {
+              const photo = numberedPhoto(file, number, i);
+              const name = `${number}_${i + 1}`;
+              return <button type="button" className="note-thumb" key={file.id} disabled={Boolean(busy)}
+                title={photo.original_name} aria-label={`Фото ${name}${file.mark ? " с меткой" : ""}`} onClick={() => onMark(photo)}>
+                <ImageOff size={16} />
+                <img src={`/api/v1${ENDPOINT}/attachments/${file.id}/preview?thumbnail=true`}
+                  alt="" loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />
+                <span>{name}</span>
+                {file.mark && <i />}
+              </button>;
+            })}
+          </div>
+          <button type="button" className="note-camera-button" disabled={Boolean(busy)} onClick={() => onCamera(place)}
+            aria-label={`Снять фото для места ${number}`} title="Снять фото или выбрать из галереи"><Camera size={19} /></button>
+        </div>
+        <div className="note-caption">
+          <span aria-hidden="true" className={place.comment ? "" : "muted"}>{place.comment || "Описание…"}</span>
+          <textarea className="note-description" rows={1} aria-label={`Описание места ${number}`} value={place.comment}
+            placeholder="Описание…" readOnly={Boolean(busy)}
+            onChange={event => onDescription(place, event.target.value)}
+            onFocus={event => fitDescription(event.currentTarget)}
+            onInput={event => fitDescription(event.currentTarget)}
+            onBlur={event => { event.currentTarget.style.height = ""; event.currentTarget.scrollTop = 0; onFlush(); }} />
+        </div>
+      </article>;
+    })}
   </>;
+}
+
+function fitDescription(area: HTMLTextAreaElement) {
+  area.style.height = "auto";
+  area.style.height = `${area.scrollHeight + 2}px`;
 }
 
 function NoteFiles({ attachments, busy, onRemove, onMark }: {

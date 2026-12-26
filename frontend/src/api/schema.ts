@@ -11581,6 +11581,7 @@ export interface operations {
         parameters: {
             query?: {
                 presentation?: boolean;
+                thumbnail?: boolean;
             };
             header?: never;
             path: {
