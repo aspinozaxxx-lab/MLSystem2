@@ -78,6 +78,7 @@ def note_client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_USERS_JSON", json.dumps([
         {"username": "Aspinoza", "password": "test-password", "role": "admin", "aliases": ["mlsystem"]},
         {"username": "Alice", "password": "test-password", "role": "admin"},
+        {"username": "Bob", "password": "test-password", "role": "user"},
     ]))
     client = TestClient(create_app())
     yield client
@@ -111,9 +112,10 @@ def test_only_owner_can_access_every_operation(note_client):
     ]
     for method, path, kwargs in operations:
         assert note_client.request(method, path, **kwargs).status_code == 401
-    login(note_client, "Alice")
-    for method, path, kwargs in operations:
-        assert note_client.request(method, path, **kwargs).status_code == 403
+    for username in ("Alice", "Bob"):
+        login(note_client, username)
+        for method, path, kwargs in operations:
+            assert note_client.request(method, path, **kwargs).status_code == 403
     with create_session_factory(get_config())() as db:
         assert db.scalar(select(func.count()).select_from(PersonalNoteRow)) == 0
         assert db.scalar(select(func.count()).select_from(PersonalNoteAttachmentRow)) == 0
@@ -137,6 +139,23 @@ def test_exact_text_empty_note_conflict_and_no_history(note_client):
     with create_session_factory(get_config())() as db:
         assert db.scalar(select(func.count()).select_from(PersonalNoteRow)) == 1
         assert db.get(PersonalNoteRow, 1).content == ""
+
+
+def test_attachment_limit_counts_only_file_bytes(note_client, monkeypatch):
+    from mlsystem2.training_ui_api._routes import personal_note
+
+    assert personal_note._MAX_ATTACHMENT_BYTES == 1_073_741_824
+    monkeypatch.setattr(personal_note, "_MAX_ATTACHMENT_BYTES", 1024)
+    login(note_client)
+    path = PREFIX + "/attachments"
+    payload = bytes(range(256)) * 4
+    accepted = note_client.post(path, files={"file": ("точно.bin", payload)})
+    assert accepted.status_code == 201
+    assert note_client.get(accepted.json()["download_url"]).content == payload
+    rejected = note_client.post(path, files={"file": ("больше.bin", payload + b"!")})
+    assert rejected.status_code == 413
+    assert note_client.get(PREFIX).json()["attachments"] == [accepted.json()]
+    assert len(list((get_config().stored_files_root / "personal-note").iterdir())) == 1
 
 
 def test_attachments_without_text_are_private_and_permanently_deleted(note_client):

@@ -37,10 +37,13 @@ from mlsystem2.training_ui_api.contracts import (
 from .common import RouteContext
 
 
+_MAX_ATTACHMENT_BYTES = 1024 ** 3
+
+
 def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
     def owner(username: str = Depends(ctx.authenticated)) -> None:
         if username.casefold() != "aspinoza":
-            raise HTTPException(status_code=403, detail="Нет доступа к личной заметке")
+            raise HTTPException(status_code=403, detail="Нет доступа к разделу")
 
     dependencies = [Depends(owner)]
     prefix = "/api/v1/personal-note"
@@ -121,6 +124,8 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         db: Session = Depends(ctx.get_db),
     ) -> PersonalNoteAttachment:
         response.headers["Cache-Control"] = "no-store"
+        if file.size is not None and file.size > _MAX_ATTACHMENT_BYTES:
+            raise HTTPException(status_code=413, detail="Размер одного файла не должен превышать 1 ГБ.")
         try:
             return add_attachment(db, ctx.config, file.file, file.filename or "", location_id)
         except LocationMissing as exc:

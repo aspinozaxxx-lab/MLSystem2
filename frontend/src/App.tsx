@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FolderDown,
   Images,
   Layers3,
   Link2,
@@ -27,7 +28,6 @@ import {
   Settings,
   Square,
   Star,
-  StickyNote,
   Trash2,
   X,
   ZoomIn,
@@ -340,7 +340,7 @@ function RoutedPage(context: {
   const [head, second] = context.route;
   if (head === "notes") return canUsePersonalNote(context.username)
     ? <PersonalNotePage key={context.username} run={context.run} registerRouteGuard={context.registerRouteGuard} />
-    : <p role="alert">Нет доступа к личной заметке</p>;
+    : <p role="alert">Нет доступа к разделу</p>;
   if (head === "test-markups" && second === "create") return <TestMarkupCreatePage run={context.run} />;
   if (head === "test-markups" && !second) return <TestMarkupCatalogPage {...context} />;
   if (head === "test-markups" && second && context.route[2] === "edit") return <Suspense fallback={<LoadingPage text="Загрузка редактора тестовой разметки" />}><DatasetEditorPage key={second} run={context.run} registerRouteGuard={context.registerRouteGuard} testSampleId={second} /></Suspense>;
@@ -498,8 +498,8 @@ function Shell({
                 role="menuitem"
                 onClick={() => setExportMenuOpen(false)}
               >
-                <StickyNote size={16} />
-                Заметки
+                <FolderDown size={16} />
+                Выгрузки
               </a> : null}
             </div>
           </div>

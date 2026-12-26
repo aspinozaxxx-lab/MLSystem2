@@ -9,7 +9,7 @@ export const usagePages = {
   test_editor: "Редактор тестовой разметки", results: "Результаты",
   dataset_results: "Результаты датасета", job: "Задание",
   pseudo_view: "Просмотр псевдоразметки", pseudo_compare: "Сравнение псевдоразметок",
-  test_f1: "Просмотр тестового F1", news: "Новости", notes: "Личные заметки",
+  test_f1: "Просмотр тестового F1", news: "Новости", notes: "Выгрузки",
 } as const;
 
 export type UsagePage = keyof typeof usagePages;

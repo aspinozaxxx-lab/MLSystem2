@@ -14,7 +14,9 @@ const props = {
 describe("личная заметка", () => {
   it("принимает пустой текст без названия и показывает состояние рядом с сохранением", () => {
     const html = renderToStaticMarkup(<PersonalNoteEditor {...props} />);
-    expect(html).toContain('aria-label="Текст заметки"');
+    expect(html).toContain("<h1>Выгрузки</h1>");
+    expect(html).toContain("До 1 ГБ на файл");
+    expect(html).toContain('aria-label="Текст блокнота"');
     expect(html).toContain("Все изменения сохранены");
     expect(html).not.toContain("Снять фото с геопривязкой");
     expect(html).toContain("Добавить местоположение");
@@ -73,7 +75,7 @@ describe("личная заметка", () => {
   it("показывает короткое обновление о вложениях только владельцу заметки", () => {
     const slug = "note-attachment-actions";
     expect(renderToStaticMarkup(<NewsPage slug={slug} />)).toContain("Новость не найдена");
-    expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />)).toContain("Вложения в заметках");
+    expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />)).toContain("Экспорт → Выгрузки");
   });
 
   it("разрешает сохранить очищенную заметку и явно помечает несохранённые изменения", () => {

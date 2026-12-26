@@ -110,7 +110,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
           ?.dispatchEvent(new Event("cancel", { cancelable: true }));
         return false;
       }
-      return (!dirty && !edits.current.size) || window.confirm("В заметке есть несохранённые изменения. Покинуть страницу?");
+      return (!dirty && !edits.current.size) || window.confirm("Есть несохранённые изменения. Покинуть страницу?");
     });
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirty && !edits.current.size && !pending.current && !dialog && !markFile) return;
@@ -209,11 +209,14 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
         setFileProgress(`${label}: загрузка…`);
         const form = new FormData();
         form.append("file", file);
-        const send = () => apiForm<PersonalNoteAttachment>(`${ENDPOINT}/attachments${locationQuery(place)}`, form, {
-          onUploadProgress: progress => setFileProgress(progress.complete
-            ? `${label}: сохранение…`
-            : `${label}: ${progress.total ? Math.round(100 * progress.loaded / progress.total) : 0}%`),
-        });
+        const send = async () => {
+          if (file.size > 1024 ** 3) throw new Error(`Файл «${file.name}» превышает 1 ГБ. Выберите файл меньшего размера.`);
+          return apiForm<PersonalNoteAttachment>(`${ENDPOINT}/attachments${locationQuery(place)}`, form, {
+            onUploadProgress: progress => setFileProgress(progress.complete
+              ? `${label}: сохранение…`
+              : `${label}: ${progress.total ? Math.round(100 * progress.loaded / progress.total) : 0}%`),
+          });
+        };
         // Камера показывает ошибку и хранит кадр для повтора в своём диалоге.
         const saved = photo ? await send() : await run(send);
         if (!saved) break;
@@ -236,7 +239,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     if (!note || pending.current) return;
     const files = file ? [file] : place ? place.attachments
       : [...note.attachments, ...note.locations.flatMap(item => item.attachments)];
-    const message = file ? `Удалить файл «${file.original_name}» из заметки?`
+    const message = file ? `Удалить файл «${file.original_name}»?`
       : place ? `Безвозвратно удалить местоположение, комментарий и все его фото (${files.length})?`
       : `Безвозвратно удалить все файлы (${files.length}) и места (${note.locations.length}) вместе с фотографиями, адресами и комментариями? Текст блокнота останется.`;
     if (!window.confirm(message)) return;
@@ -289,7 +292,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
     } finally { pending.current = false; setBusy(""); setFileProgress(""); }
   };
 
-  if (!note) return <p role="status">{loadFailed ? "Не удалось загрузить заметку. Обновите страницу, чтобы повторить." : "Загрузка заметки…"}</p>;
+  if (!note) return <p role="status">{loadFailed ? "Не удалось загрузить данные. Обновите страницу, чтобы повторить." : "Загрузка данных…"}</p>;
   return <section className="personal-note ym-hide-content">
     <PersonalNoteEditor
       content={draft} dirty={dirty} busy={busy} attachments={note.attachments} fileProgress={fileProgress}
@@ -300,7 +303,7 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
       onDescription={edit} onFlush={() => void flush()} descriptionError={error}
       hasChanges={edits.current.size > 0}
     />
-    <input ref={fileInput} type="file" multiple hidden aria-label="Выбрать файлы для заметки" onChange={event => {
+    <input ref={fileInput} type="file" multiple hidden aria-label="Выбрать файлы для блокнота" onChange={event => {
       const files = Array.from(event.target.files ?? []);
       event.target.value = "";
       void upload(files);
@@ -341,7 +344,7 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
   const canDownload = hasItems && !busy && !hasChanges;
   return <>
     <div className="note-heading">
-      <h1>Заметки</h1>
+      <h1>Выгрузки</h1>
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => onLocation()}
         aria-label="Добавить местоположение"><Plus size={18} />Место</button>
       <button className="primary" type="button" disabled={!locations.length || Boolean(busy)} onClick={onExport}
@@ -362,7 +365,7 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
           {busy === "save" ? "Сохранение…" : dirty ? "Есть несохранённые изменения" : "Все изменения сохранены"}
         </span>
       </div>
-      <textarea className="personal-note-text" aria-label="Текст заметки" value={content}
+      <textarea className="personal-note-text" aria-label="Текст блокнота" value={content}
         onChange={event => onChange(event.target.value)} spellCheck={false} />
       <div className="personal-note-toolbar">
         <button type="button" className="secondary" disabled={Boolean(busy)} onClick={onAttach}><Paperclip size={16} />Прикрепить файлы</button>
@@ -373,7 +376,7 @@ export function PersonalNoteEditor({ content, dirty, busy, attachments, location
         <button type="button" className="danger" disabled={!hasItems || Boolean(busy)} onClick={() => onRemove()}>
           {busy === "remove-all" ? <LoaderCircle size={16} className="status-spinner" /> : <Trash2 size={16} />}Удалить все файлы и места
         </button>
-        <small className="muted" role="status">{fileProgress || "Вложения сохраняются сразу"}</small>
+        <small className="muted" role="status">{fileProgress || "До 1 ГБ на файл. Вложения сохраняются сразу."}</small>
       </div>
       <NoteFiles attachments={attachments} busy={busy} onRemove={onRemove} onMark={onMark} />
     </details>
@@ -427,7 +430,7 @@ function NoteFiles({ attachments, busy, onRemove, onMark }: {
   attachments: PersonalNoteAttachment[]; busy: string; onRemove: (file: PersonalNoteAttachment) => void;
   onMark: (file: PersonalNoteAttachment) => void;
 }) {
-  return attachments.length ? <ul className="personal-note-files" aria-label="Файлы заметки">
+  return attachments.length ? <ul className="personal-note-files" aria-label="Файлы блокнота">
       {attachments.map(file => <li key={file.id}>
         <a href={file.download_url} download><Download size={16} /><span>{file.original_name}</span></a>
         <small className="muted">{formatFileSize(file.size_bytes)}</small>
