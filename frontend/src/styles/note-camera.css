@@ -51,21 +51,28 @@ body:has(.note-capture[open]) { overflow: hidden; }
   padding: 4px 10px;
   border-radius: 20px;
   font-size: 13px;
-  max-width: calc(100% - 122px);
+  max-width: calc(100% - 128px);
 }
-.note-night, .note-night-status {
+.note-camera-tools {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: flex;
+  gap: 8px;
+}
+.note-camera-tools button, .note-night-status {
+  background: #051329dc;
+  color: white;
+  border-radius: 22px;
+}
+.note-camera-tools button { display: grid; place-items: center; width: 44px; padding: 0; border: 1px solid #ffffff85; }
+.note-camera-tools button[aria-pressed="true"] { background: #ffe294; color: #242031; border-color: #ffe294; }
+.note-night-status {
   position: absolute;
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #051329dc;
-  color: white;
-  border-radius: 22px;
   font-size: 14px;
-}
-.note-night { right: 10px; top: 10px; padding: 0 13px; border: 1px solid #ffffff85; }
-.note-night[aria-pressed="true"] { background: #ffe294; color: #242031; border-color: #ffe294; }
-.note-night-status {
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);

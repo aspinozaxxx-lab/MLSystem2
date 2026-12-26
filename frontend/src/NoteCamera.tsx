@@ -1,5 +1,6 @@
 import { Camera, Check, Crosshair, Images, LoaderCircle, LocateFixed, MapPin, Moon, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { apiJson } from "./api/client";
 import type { PersonalNoteLocation, PersonalNoteLocationUpdate } from "./api/types";
@@ -60,7 +61,7 @@ function useCamera(enabled: boolean) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = video.current;
     setReady(false);
     setError("");
@@ -177,6 +178,8 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const photo = mode === "camera";
   const dialog = useRef<HTMLDialogElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const systemInput = useRef<HTMLInputElement>(null);
+  const [systemOpen, setSystemOpen] = useState(false);
   const [visible, setVisible] = useState(!document.hidden);
   const [expanded, setExpanded] = useState(!photo);
   const [comment, setComment] = useState(place?.comment ?? "");
@@ -185,7 +188,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const [chosen, setChosen] = useState(() => photo ? null : savedPosition(place));
   const [attempt, setAttempt] = useState(0);
   const { fix, warning } = usePosition(visible && !chosen && !suspended, attempt);
-  const camera = useCamera(visible && photo && !suspended);
+  const camera = useCamera(visible && photo && !suspended && !systemOpen);
   const [night, setNight] = useState(false);
   const [capture, setCapture] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -195,7 +198,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   const position = chosen ?? fix;
   const invalid = input !== null && !parsePoint(input);
   const address = usePlaceAddress(photo || invalid ? null : position, place, visible);
-  const disabled = busy || address.loading ||
+  const disabled = busy || systemOpen || address.loading ||
     (!retry && (!position || invalid || (photo && (!camera.ready || Boolean(camera.error)))));
   const accuracy = position?.source === "device" ? Math.ceil(position.accuracy) : null;
   const level = accuracy === null ? "manual" : accuracy <= 10 ? "good" : accuracy <= 50 ? "fair" : "poor";
@@ -224,6 +227,35 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
     };
   }, []);
 
+  useEffect(() => {
+    const input = systemInput.current;
+    if (!input || !systemOpen) return;
+    const resume = () => setSystemOpen(false);
+    // Некоторые браузеры при отмене только возвращают фокус странице.
+    const returned = () => { if (!document.hidden) resume(); };
+    input.addEventListener("cancel", resume);
+    window.addEventListener("focus", returned);
+    document.addEventListener("visibilitychange", returned);
+    return () => {
+      input.removeEventListener("cancel", resume);
+      window.removeEventListener("focus", returned);
+      document.removeEventListener("visibilitychange", returned);
+    };
+  }, [systemOpen]);
+
+  const openSystemCamera = () => {
+    const input = systemInput.current;
+    if (!input || busy || retry || systemOpen) return;
+    setError("");
+    // Остановить видеопоток до вызова камеры, сохранив прямую связь с нажатием.
+    flushSync(() => setSystemOpen(true));
+    try { input.click(); }
+    catch {
+      setSystemOpen(false);
+      setError("Не удалось открыть камеру телефона. Можно добавить фото из галереи.");
+    }
+  };
+
   const close = () => {
     if (busy) return;
     if (retry && !window.confirm("Фото не загружено. Закрыть камеру и потерять кадр?")) return;
@@ -243,11 +275,11 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
       setError(reason instanceof Error ? reason.message : "Не удалось загрузить фото.");
     } finally { setBusy(false); }
   };
-  const save = async (mark = false) => {
+  const save = async (mark = false, original?: File) => {
     if (busy) return;
     setBusy(true);
     setError("");
-    let file = retry?.file;
+    let file = original ?? retry?.file;
     try {
       if (!file) {
         if (!position || invalid || (!chosen && !usablePosition(position, Date.now()))) {
@@ -281,12 +313,21 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
   };
 
   return <dialog ref={dialog} className={`note-capture ym-hide-content ${photo ? "shoot" : "place"}${expanded ? " expanded" : ""}`}
-    aria-labelledby="note-capture-title" onCancel={event => { event.preventDefault(); close(); }}>
+    aria-labelledby="note-capture-title" onCancel={event => {
+      if (event.target === event.currentTarget) { event.preventDefault(); close(); }
+    }}>
     <header>
       <h2 id="note-capture-title">{photo ? (place ? "Фото для места" : "Фото с геопривязкой")
         : place ? "Местоположение" : "Новое местоположение"}</h2>
       {photo && count > 0 && <span className="note-shot-count" role="status"><Check size={16} />Сохранено {count}</span>}
       {photo && place && <>
+        <input ref={systemInput} type="file" accept="image/*" capture="environment" hidden
+          aria-label="Снимок с камеры телефона" onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            setSystemOpen(false);
+            if (file) void save(false, file);
+          }} />
         <input ref={gallery} type="file" accept="image/*,.heic,.heif" multiple hidden aria-label="Фото места из галереи"
           onChange={event => {
             const files = Array.from(event.target.files ?? []);
@@ -294,7 +335,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
             void addGallery(files);
           }} />
         <button type="button" className="secondary icon-button" aria-label="Из галереи" title="Из галереи"
-          disabled={busy || Boolean(retry)} onClick={() => gallery.current?.click()}><Images size={19} /></button>
+          disabled={busy || systemOpen || Boolean(retry)} onClick={() => gallery.current?.click()}><Images size={19} /></button>
       </>}
       {!photo && onDelete && <button type="button" className="danger icon-button" aria-label="Удалить местоположение"
         title="Удалить местоположение" disabled={busy} onClick={async () => {
@@ -306,17 +347,25 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
     {photo && <div className="note-finder">
       <video ref={camera.video} muted autoPlay playsInline onPlaying={() => camera.setReady(true)}
         onPause={() => camera.setReady(false)} aria-label="Изображение с камеры" />
-      {(!camera.ready || camera.error) && <div>
+      {systemOpen ? <div>
+        <button type="button" className="secondary" onClick={() => setSystemOpen(false)}>Вернуться к камере сайта</button>
+      </div> : (!camera.ready || camera.error) && <div>
         {camera.error || "Включаем камеру…"}
         {camera.error && <button type="button" className="secondary" onClick={camera.restart}>Включить камеру</button>}
       </div>}
       {!expanded && position && <span className={`note-accuracy ${level}`}>{status}</span>}
-      {!expanded && camera.ready && !camera.error && <>
-        <button type="button" className="note-night" aria-pressed={night} disabled={busy || Boolean(retry)}
-          onClick={() => setNight(!night)} aria-label="Ночная съёмка" title="Серия кадров без вспышки">
-          <Moon size={18} fill={night ? "currentColor" : "none"} />Ночь
-        </button>
-        {night && <span className="note-night-status" role="status">
+      {!expanded && !systemOpen && <>
+        <span className="note-camera-tools">
+          <button type="button" aria-pressed={night} disabled={!camera.ready || Boolean(camera.error) || busy || Boolean(retry)}
+            onClick={() => setNight(!night)} aria-label="Ночная съёмка" title="Серия кадров без вспышки">
+            <Moon size={20} fill={night ? "currentColor" : "none"} />
+          </button>
+          {place && <button type="button" disabled={busy || Boolean(retry)} onClick={openSystemCamera}
+            aria-label="Снять камерой телефона" title="Снять камерой телефона">
+            <Camera size={21} />
+          </button>}
+        </span>
+        {night && camera.ready && !camera.error && <span className="note-night-status" role="status">
           {capture === null ? "Без вспышки · 1 секунда" : capture === 1 ? "Обрабатываем…" : "Держите телефон неподвижно"}
           {capture !== null && <progress max={1} value={capture} aria-label="Съёмка серии" />}
         </span>}
@@ -370,7 +419,7 @@ export function NoteCamera({ mode, place, onClose, onPhoto, onGallery, onDelete,
           <Crosshair size={19} />Снять с меткой
         </button>}</div>}
       <small>{photo ? night ? "Для неподвижных объектов. Держите телефон ровно до конца съёмки."
-        : "Фото сохраняется сразу с координатами съёмки. Без вспышки."
+        : "На сайте вспышка выключена. В камере телефона проверьте её перед съёмкой."
         : place ? "Правка места не изменит координаты фотографий." : "После создания сюда можно добавить фотографии."}</small>
     </footer>
   </dialog>;
