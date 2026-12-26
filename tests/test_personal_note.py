@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 
 from mlsystem2.training_ui_api._config import get_config
 from mlsystem2.training_ui_api._database import create_session_factory
-from mlsystem2.training_ui_api._models import PersonalNoteAttachmentRow, PersonalNoteRow
+from mlsystem2.training_ui_api._models import PersonalNoteAttachmentRow, PersonalNoteLocationRow, PersonalNoteRow
 from mlsystem2.training_ui_api.api import create_app
 
 
@@ -87,6 +87,7 @@ def test_only_owner_can_access_every_operation(note_client):
         ("GET", f"{PREFIX}/attachments/download?location_id={file_id}", {}),
         ("POST", PREFIX + "/attachments", {"files": {"file": ("тест.txt", b"123")}}),
         ("GET", PREFIX + "/attachments/download", {}),
+        ("POST", PREFIX + "/attachments/download", {"files": {"maps": ("Карта.png", b"123")}}),
         ("GET", f"{PREFIX}/attachments/{file_id}/download", {}),
         ("GET", f"{PREFIX}/attachments/{file_id}/preview", {}),
         ("PUT", f"{PREFIX}/attachments/{file_id}/mark", {"json": {"mark": {"x": 0, "y": 1}}}),
@@ -214,6 +215,38 @@ def test_invalid_filename_does_not_write_file(note_client):
     assert not (get_config().stored_files_root / "personal-note").exists()
 
 
+def test_changes_visible_to_export_before_success_response(note_client):
+    session = create_session_factory(get_config())
+    observed = []
+
+    async def verify(scope, receive, send):
+        async def inspect(message):
+            if message["type"] == "http.response.start" and scope["path"].startswith(PREFIX):
+                with session() as db:
+                    observed.append((
+                        db.scalar(select(PersonalNoteLocationRow.revision)),
+                        db.scalar(select(PersonalNoteAttachmentRow.mark_x)),
+                    ))
+            await send(message)
+        await note_client.app(scope, receive, inspect)
+
+    client = TestClient(verify)
+    login(client)
+    places = PREFIX + "/locations"
+    files = PREFIX + "/attachments"
+    data = {"latitude": 51, "longitude": 35}
+    place = client.post(places, json=data).json()
+    url = places + "/" + place["id"]
+    assert client.put(url, json={**data, "expected_revision": 1, "comment": "Обзор"}).status_code == 200
+    item = client.post(files, params={"location_id": place["id"]}, files={"file": ("Кадр.jpg", b"123")}).json()
+    path = files + "/" + item["id"]
+    assert client.put(path + "/mark", json={"mark": {"x": .25, "y": .8}}).status_code == 200
+    assert client.delete(path).status_code == 204
+    assert client.delete(url, params={"expected_revision": 2}).status_code == 204
+    assert observed == [(1, None), (2, None), (2, None), (2, .25), (2, None), (None, None)]
+    client.close()
+
+
 def test_places_keep_independent_points_comments_and_unmodified_photos(note_client):
     login(note_client)
     places = PREFIX + "/locations"
@@ -326,6 +359,40 @@ def test_photo_mark_and_export_preserve_originals_and_match_folder_numbers(note_
         assert archive.read("Описание.txt").decode().replace("\r\n", "\n") == "\n\n".join(blocks) + "\n"
     assert note_client.get(image_url + "/download").content == data.getvalue()
     assert note_client.put(image_url + "/mark", json={"mark": None}).json()["mark"] is None
+
+
+def test_export_with_browser_maps_when_server_has_no_connection(note_client, monkeypatch):
+    import httpx
+    from mlsystem2.training_ui_api import _note_export
+
+    def offline(*_):
+        raise httpx.ConnectTimeout("Нет связи")
+
+    monkeypatch.setattr(_note_export, "_tile", offline)
+    login(note_client)
+    url = PREFIX + "/attachments/download"
+    for comment in ["Берег\nОбзор", "Участок"]:
+        place = note_client.post(PREFIX + "/locations", json={
+            "latitude": 0, "longitude": 0, "comment": comment,
+        }).json()
+    assert note_client.get(url + "?presentation=true").status_code == 503
+    filename = "16-8387968-8388263.png"
+    raw = BytesIO()
+    Image.new("RGB", (1280, 690), "beige").save(raw, "PNG")
+    assert note_client.post(url, files={"maps": ("другая.png", raw.getvalue())}).status_code == 409
+    assert note_client.post(url, files={"maps": (filename, b"wrong")}).status_code == 422
+    maps = {"maps": (filename, raw.getvalue(), "image/png")}
+    with ZipFile(BytesIO(note_client.post(url, files=maps).content)) as archive:
+        assert archive.read("Описание.txt").decode() == "1:\r\nБерег\r\nОбзор\r\n\r\n2:\r\nУчасток\r\n"
+        for i in [1, 2]:
+            scheme = Image.open(BytesIO(archive.read(f"{i}/1.png")))
+            assert scheme.getpixel((0, 0)) == (245, 245, 220)
+            assert scheme.getpixel((640, 340)) != (245, 245, 220)
+    result = note_client.post(url, params={"location_id": place["id"]}, files=maps)
+    assert result.headers["cache-control"] == "no-store"
+    with ZipFile(BytesIO(result.content)) as archive:
+        assert archive.read("Описание.txt").decode() == "1:\r\nУчасток\r\n"
+    assert not (get_config().stored_files_root / "personal-note").exists()
 
 
 def test_export_size_limit_and_heic_preview(tmp_path):

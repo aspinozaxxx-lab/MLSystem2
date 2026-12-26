@@ -2403,7 +2403,11 @@ export interface paths {
         /** Download Attachments */
         get: operations["download_attachments_api_v1_personal_note_attachments_download_get"];
         put?: never;
-        post?: never;
+        /**
+         * Download With Maps
+         * @description Собрать комплект с подложками из браузера, если сервер не смог получить карту.
+         */
+        post: operations["download_with_maps_api_v1_personal_note_attachments_download_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2680,6 +2684,11 @@ export interface components {
             models: components["schemas"]["ModelInfo"][];
             /** Rules */
             rules: components["schemas"]["AutomationRuleInfo"][];
+        };
+        /** Body_download_with_maps_api_v1_personal_note_attachments_download_post */
+        Body_download_with_maps_api_v1_personal_note_attachments_download_post: {
+            /** Maps */
+            maps: string[];
         };
         /** Body_editor_import_archive_api_v1_test_samples__sample_id__editor_import_archive_post */
         Body_editor_import_archive_api_v1_test_samples__sample_id__editor_import_archive_post: {
@@ -11512,6 +11521,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_with_maps_api_v1_personal_note_attachments_download_post: {
+        parameters: {
+            query?: {
+                location_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_download_with_maps_api_v1_personal_note_attachments_download_post"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

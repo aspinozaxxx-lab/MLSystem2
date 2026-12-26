@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from functools import partial
+from typing import BinaryIO
 from urllib.parse import quote
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Response, UploadFile
@@ -16,6 +17,7 @@ from mlsystem2.training_ui_api._models import PersonalNoteAttachmentRow
 from mlsystem2.training_ui_api._personal_note import (
     LocationMissing,
     NoteConflict,
+    NoteMapUnavailable,
     add_attachment,
     attachment_archive,
     attachment_info,
@@ -113,16 +115,37 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
             raise HTTPException(status_code=404, detail="Вложение не найдено")
         return row
 
+    zip_response = {200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}}
+
     @app.get(
         prefix + "/attachments/download", dependencies=dependencies, response_class=StreamingResponse,
-        responses={200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}},
+        responses=zip_response,
     )
     def download_attachments(
         location_id: uuid.UUID | None = None, presentation: bool = False,
         db: Session = Depends(ctx.get_db),
     ) -> StreamingResponse:
+        return archive_response(db, location_id, presentation)
+
+    @app.post(
+        prefix + "/attachments/download", dependencies=dependencies, response_class=StreamingResponse,
+        responses=zip_response,
+    )
+    def download_with_maps(
+        maps: list[UploadFile], location_id: uuid.UUID | None = None, db: Session = Depends(ctx.get_db),
+    ) -> StreamingResponse:
+        """Собрать комплект с подложками из браузера, если сервер не смог получить карту."""
+        return archive_response(db, location_id, True, {item.filename or "": item.file for item in maps})
+
+    def archive_response(
+        db: Session, location_id: uuid.UUID | None, presentation: bool, backgrounds: dict[str, BinaryIO] | None = None,
+    ) -> StreamingResponse:
         try:
-            archive = attachment_archive(db, ctx.config, location_id, presentation=presentation)
+            archive = attachment_archive(
+                db, ctx.config, location_id, presentation=presentation, backgrounds=backgrounds,
+            )
+        except NoteMapUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
         except LocationMissing as exc:
             raise HTTPException(404, str(exc)) from exc
         except NoteConflict as exc:
@@ -175,7 +198,7 @@ def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
         row = attachment(db, file_id)
         row.mark_x = mark.x if mark else None
         row.mark_y = mark.y if mark else None
-        db.flush()
+        db.commit()
         response.headers["Cache-Control"] = "no-store"
         return attachment_info(row)
 

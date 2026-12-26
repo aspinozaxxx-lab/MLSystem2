@@ -33,6 +33,10 @@ class LocationMissing(TrainingUIAPIError):
     """Местоположение больше не существует."""
 
 
+class NoteMapUnavailable(TrainingUIAPIError):
+    """Сервер не смог загрузить подложку карты."""
+
+
 def _location(db: Session, location_id: uuid.UUID, *, lock: bool = False) -> PersonalNoteLocationRow:
     row = db.get(PersonalNoteLocationRow, location_id, with_for_update=lock)
     if row is None:
@@ -58,9 +62,14 @@ def _locations(db: Session) -> Sequence[PersonalNoteLocationRow]:
     )).all()
 
 
+def _created_at(place: PersonalNoteLocationRow) -> datetime:
+    created = place.created_at
+    return created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+
+
 def _location_info(row: PersonalNoteLocationRow, files: Sequence[PersonalNoteAttachmentRow]) -> PersonalNoteLocation:
     return PersonalNoteLocation(
-        id=row.id, revision=row.revision, created_at=row.created_at,
+        id=row.id, revision=row.revision, created_at=_created_at(row),
         latitude=row.latitude, longitude=row.longitude, accuracy_m=row.accuracy_m,
         comment=row.comment, attachments=[attachment_info(item) for item in files],
     )
@@ -81,7 +90,7 @@ def save_location(
     db: Session, request: PersonalNoteLocationUpdate, location_id: uuid.UUID | None = None,
 ) -> PersonalNoteLocation:
     if location_id is None:
-        row = PersonalNoteLocationRow(revision=0)
+        row = PersonalNoteLocationRow(revision=0, created_at=datetime.now(timezone.utc))
         db.add(row)
     else:
         row = _location(db, location_id, lock=True)
@@ -93,7 +102,10 @@ def save_location(
     row.comment = request.comment
     row.revision += 1
     db.flush()
-    return _location_info(row, _attachments(db, row.id)[row.id])
+    result = _location_info(row, _attachments(db, row.id)[row.id])
+    # Завершить запись до ответа. Браузер может сразу запросить экспорт или добавить фото.
+    db.commit()
+    return result
 
 
 def remove_location(db: Session, location_id: uuid.UUID, revision: int) -> None:
@@ -103,7 +115,7 @@ def remove_location(db: Session, location_id: uuid.UUID, revision: int) -> None:
     ).limit(1)) is not None:
         raise NoteConflict("Местоположение изменилось или содержит фотографии. Обновите заметку.")
     db.delete(row)
-    db.flush()
+    db.commit()
 
 
 def save_note(db: Session, request: PersonalNoteUpdate) -> PersonalNoteInfo:
@@ -124,7 +136,9 @@ def save_note(db: Session, request: PersonalNoteUpdate) -> PersonalNoteInfo:
             raise NoteConflict("Заметка уже изменена в другой вкладке. Обновите страницу.")
     db.flush()
     db.expire_all()
-    return note_info(db)
+    result = note_info(db)
+    db.commit()
+    return result
 
 
 def attachment_info(row: PersonalNoteAttachmentRow) -> PersonalNoteAttachment:
@@ -173,9 +187,7 @@ def _write_files(
 
 
 def _coordinates(place: PersonalNoteLocationRow) -> str:
-    created = place.created_at
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
+    created = _created_at(place)
     accuracy = ("Точка выбрана вручную" if place.accuracy_m is None
                 else f"Оценка точности ±{place.accuracy_m:g} м")
     return "\r\n".join([
@@ -188,7 +200,7 @@ def _coordinates(place: PersonalNoteLocationRow) -> str:
 
 def attachment_archive(
     db: Session, config: TrainingUIAPIConfig, location_id: uuid.UUID | None = None,
-    *, presentation: bool = False,
+    *, presentation: bool = False, backgrounds: dict[str, BinaryIO] | None = None,
 ) -> BinaryIO:
     """Обычные вложения в корне, каждое место со своим описанием в отдельной папке."""
     places = [_location(db, location_id)] if location_id else _locations(db)
@@ -206,7 +218,7 @@ def attachment_archive(
                 write_presentation(archive, [
                     (place, [(attachment_path(config, row.id), attachment_info(row)) for row in groups[place.id]])
                     for place in reversed(places)
-                ])
+                ], backgrounds=backgrounds)
             else:
                 _write_files(archive, config, groups[None])
                 reserved = {name.casefold() for name in archive.namelist()}

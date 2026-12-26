@@ -1,7 +1,7 @@
 import { Camera, Crosshair, Download, FolderDown, Images, LoaderCircle, MapPin, MapPinPlus, Paperclip, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, apiDownloadGet, apiForm, apiJson, downloadBlob } from "./api/client";
+import { ApiError, apiDownload, apiDownloadGet, apiForm, apiJson, downloadBlob } from "./api/client";
 import { NotePhotoMarker } from "./NotePhotoMarker";
 import type { PersonalNoteAttachment, PersonalNoteInfo, PersonalNoteLocation, PersonalNoteLocationUpdate } from "./api/types";
 import { formatFileSize } from "./utils/format";
@@ -107,13 +107,17 @@ export function PersonalNotePage({ run, registerRouteGuard }: {
   };
 
   const exportPlaces = async (place?: PersonalNoteLocation) => {
-    if (pending.current) return;
+    if (pending.current || !note) return;
     pending.current = true;
     setBusy(place ? "export-" + place.id : "export");
     try {
       await run(async () => {
-        const query = place ? "&location_id=" + encodeURIComponent(place.id) : "";
-        const zip = await apiDownloadGet(`${ENDPOINT}/attachments/download?presentation=true${query}`);
+        const path = `${ENDPOINT}/attachments/download${locationQuery(place)}`;
+        const zip = await apiDownloadGet(path + (place ? "&" : "?") + "presentation=true").catch(async error => {
+          if (!(error instanceof ApiError) || error.status !== 503) throw error;
+          const { noteMaps } = await import("./utils/noteMap");
+          return apiDownload(path, await noteMaps(place ? [place] : note.locations));
+        });
         downloadBlob(zip.blob, zip.filename);
       });
     } finally { pending.current = false; setBusy(""); }

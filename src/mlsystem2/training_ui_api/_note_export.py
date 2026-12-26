@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from typing import BinaryIO
 from zipfile import ZipFile
 
 import httpx
@@ -15,6 +16,7 @@ from cachetools import TTLCache, cached
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ._models import PersonalNoteLocationRow
+from ._personal_note import NoteConflict, NoteMapUnavailable
 from .contracts import PersonalNoteAttachment, PersonalNotePhotoMark
 
 _LIMIT = 2_000_000
@@ -122,24 +124,51 @@ def _tile(client: httpx.Client, x: int, y: int) -> bytes:
     return response.content
 
 
-def _map(client: httpx.Client, place: PersonalNoteLocationRow) -> Image.Image:
-    if abs(place.latitude) > 85.0511287:
-        raise ValueError("Место вне покрытия карты. Скачайте оригиналы с координатами.")
+def _background(
+    client: httpx.Client, left: int, top: int, backgrounds: dict[str, BinaryIO] | None,
+) -> Image.Image:
+    if backgrounds is not None:
+        # Имя привязано к окну карты. При правке точки в другой вкладке чужую схему не подставляем.
+        source = backgrounds.get(f"{_ZOOM}-{left}-{top}.png")
+        if source is None:
+            raise NoteConflict("Список мест или координаты изменились. Обновите заметку.")
+        try:
+            source.seek(0)
+            with Image.open(source, formats=["PNG"]) as tile:
+                if tile.size != (_WIDTH, _HEIGHT):
+                    raise ValueError("Неверный размер карты.")
+                return tile.convert("RGB")
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError("Не удалось прочитать карту. Повторите экспорт.") from exc
     n = 1 << _ZOOM
-    lat = math.radians(place.latitude)
-    left = round((place.longitude + 180) / 360 * n * 256 - _WIDTH / 2)
-    top = round((1 - math.asinh(math.tan(lat)) / math.pi) * n * 128 - _HEIGHT / 2)
     image = Image.new("RGB", (_WIDTH, _HEIGHT), "#e1e7df")
     cells = [(x, y) for y in range(max(0, top // 256), min(n, (top + _HEIGHT - 1) // 256 + 1))
              for x in range(left // 256, (left + _WIDTH - 1) // 256 + 1)]
     try:
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        pool = ThreadPoolExecutor(max_workers=3)
+        try:
             tiles = pool.map(lambda xy: _tile(client, xy[0] % n, xy[1]), cells)
             for (x, y), content in zip(cells, tiles, strict=True):
                 with Image.open(BytesIO(content)) as tile:
                     image.paste(tile, (x * 256 - left, y * 256 - top))
+        finally:
+            pool.shutdown(cancel_futures=True)
     except (httpx.HTTPError, OSError, SyntaxError, ValueError) as exc:
-        raise ValueError("Не удалось загрузить схему целиком. Повторите экспорт позже.") from exc
+        image.close()
+        raise NoteMapUnavailable("Не удалось загрузить схему целиком. Повторите экспорт позже.") from exc
+    return image
+
+
+def _map(
+    client: httpx.Client, place: PersonalNoteLocationRow, backgrounds: dict[str, BinaryIO] | None,
+) -> Image.Image:
+    if abs(place.latitude) > 85.0511287:
+        raise ValueError("Место вне покрытия карты. Скачайте оригиналы с координатами.")
+    n = 1 << _ZOOM
+    lat = math.radians(place.latitude)
+    left = math.floor((place.longitude + 180) / 360 * n * 256 - _WIDTH / 2 + .5)
+    top = math.floor((1 - math.asinh(math.tan(lat)) / math.pi) * n * 128 - _HEIGHT / 2 + .5)
+    image = _background(client, left, top, backgrounds)
     draw = ImageDraw.Draw(image)
     x, y = _WIDTH // 2, _HEIGHT // 2
     draw.polygon([(x - 18, y - 28), (x, y + 3), (x + 18, y - 28)], fill="white")
@@ -164,13 +193,15 @@ def _map(client: httpx.Client, place: PersonalNoteLocationRow) -> Image.Image:
 def write_presentation(
     archive: ZipFile,
     places: list[tuple[PersonalNoteLocationRow, list[tuple[Path, PersonalNoteAttachment]]]],
+    *, backgrounds: dict[str, BinaryIO] | None = None,
 ) -> None:
     descriptions = []
-    with httpx.Client(headers={"User-Agent": "Grovika/1.0 (+https://grovika.ru/)"}, timeout=10) as client:
+    with httpx.Client(headers={"User-Agent": "Grovika/1.0 (+https://grovika.ru/)"},
+                      timeout=httpx.Timeout(8, connect=3)) as client:
         for index, (place, files) in enumerate(places, 1):
             comment = place.comment.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
             descriptions.append(f"{index}:\r\n{comment}")
-            with _map(client, place) as scheme:
+            with _map(client, place, backgrounds) as scheme:
                 archive.writestr(f"{index}/1.png", _png(scheme))
             for number, (path, file) in enumerate(files, 2):
                 archive.writestr(f"{index}/{number}.png", photo_sheet(path, file))

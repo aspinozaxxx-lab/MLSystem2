@@ -6997,6 +6997,63 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Download With Maps",
+        "description": "Собрать комплект с подложками из браузера, если сервер не смог получить карту.",
+        "operationId": "download_with_maps_api_v1_personal_note_attachments_download_post",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_download_with_maps_api_v1_personal_note_attachments_download_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/personal-note/attachments/{file_id}/preview": {
@@ -7721,6 +7778,23 @@
           "rules"
         ],
         "title": "AutomationSnapshot"
+      },
+      "Body_download_with_maps_api_v1_personal_note_attachments_download_post": {
+        "properties": {
+          "maps": {
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "type": "array",
+            "title": "Maps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "maps"
+        ],
+        "title": "Body_download_with_maps_api_v1_personal_note_attachments_download_post"
       },
       "Body_editor_import_archive_api_v1_test_samples__sample_id__editor_import_archive_post": {
         "properties": {
