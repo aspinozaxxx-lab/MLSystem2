@@ -154,7 +154,9 @@ body:has(.note-capture[open]) { overflow: hidden; }
   .note-capture.shoot:not(.expanded) .note-finder { grid-area: 1 / 1 / -1 / 2; }
   .note-capture.shoot:not(.expanded) .note-map { min-height: 85px; }
   .note-capture.expanded .note-map, .note-marker-image { grid-area: 1 / 1 / -1 / 2; }
-  .note-capture.expanded.place { grid-template-rows: auto auto auto 1fr auto; }
+  .note-capture.expanded.place { grid-template-rows: auto auto auto repeat(2, minmax(61px, 1fr)) auto; }
+  .note-capture.expanded.place .note-position small { display: none; }
+  .note-capture.expanded.place textarea { flex: 1 1 0; min-height: 40px; padding-block: 4px; resize: none; }
   .note-capture.expanded.shoot { grid-template-rows: auto 1fr auto auto auto; }
   .note-capture.expanded .field { gap: 0; }
   .note-capture footer button { min-height: 44px; }
