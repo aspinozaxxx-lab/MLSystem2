@@ -145,6 +145,7 @@ class PersonalNoteUpdate(BaseModel):
 class AnalysisCategory(StrEnum):
     SCHOOL = "school"
     KINDERGARTEN = "kindergarten"
+    PLAYGROUND = "playground"
     POLICE = "police"
     TEMPLE = "temple"
 
@@ -165,6 +166,7 @@ class AnalysisObject(BaseModel):
     name: str
     position: tuple[float, float]
     geometry: dict[str, Any]
+    enclosure: dict[str, Any] | None = None
 
 
 class AnalysisResult(BaseModel):

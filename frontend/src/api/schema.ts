@@ -2564,7 +2564,7 @@ export interface components {
          * AnalysisCategory
          * @enum {string}
          */
-        AnalysisCategory: "school" | "kindergarten" | "police" | "temple";
+        AnalysisCategory: "school" | "kindergarten" | "playground" | "police" | "temple";
         /** AnalysisObject */
         AnalysisObject: {
             /** Id */
@@ -2581,6 +2581,10 @@ export interface components {
             geometry: {
                 [key: string]: unknown;
             };
+            /** Enclosure */
+            enclosure?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** AnalysisPlace */
         AnalysisPlace: {

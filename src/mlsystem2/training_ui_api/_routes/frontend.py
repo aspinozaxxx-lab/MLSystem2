@@ -44,6 +44,8 @@ def register_frontend_routes(app: FastAPI, ctx: RouteContext) -> None:
                 ctx.private_owner(request)
                 return FileResponse(path, headers={"Cache-Control": "no-store"})
             return FileResponse(path, headers={"Cache-Control": "no-store"} if path == index_path else None)
+        if frontend_path.startswith("news/private/"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Файл не найден")
         return FileResponse(index_path, headers={"Cache-Control": "no-store"})
 
 

@@ -7406,6 +7406,7 @@
         "enum": [
           "school",
           "kindergarten",
+          "playground",
           "police",
           "temple"
         ],
@@ -7442,6 +7443,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Geometry"
+          },
+          "enclosure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enclosure"
           }
         },
         "type": "object",

@@ -130,7 +130,7 @@
   .analysis-panel.collapsed .analysis-collapse svg { transform: rotate(180deg); }
   .analysis-panel.collapsed .analysis-settings, .analysis-panel .analysis-hint { display: none; }
   .analysis-caption { padding: 3px 0; }
-  .analysis-row { min-height: 49px; }
+  .analysis-row { min-height: 45px; }
   .analysis-row input, .analysis-search input { font-size: 16px; }
   .analysis-presets { margin: 9px 0 0; display: flex; gap: 4px; font-size: 12px; }
   .analysis-presets span { font-size: 11px; line-height: 14px; max-width: 66px; margin: 0; }

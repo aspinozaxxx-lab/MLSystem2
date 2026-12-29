@@ -20,6 +20,9 @@ from .common import RouteContext
 
 
 _MAX_OBJECTS = 2200
+# В центре Москвы в окрестность радиусом 5 км попадает больше трёх тысяч
+# объектов даже при максимальном приближении. Учитываем их отдельно от окна.
+_MAX_CANDIDATES = 5500
 
 
 @contextmanager
@@ -39,38 +42,48 @@ def _zones(db: sqlite3.Connection, request: AnalysisRequest) -> AnalysisResult:
     empty = AnalysisResult(data_date=day, zoom_in=False, objects=[])
     if not request.radii:
         return empty
-    # Берём и объекты за краем экрана, если их зона может попасть в окно.
-    dy = max(request.radii.values()) / 110_000
-    dx = dy / max(0.01, cos(radians(max(abs(south), abs(north)) + dy)))
-    categories = ",".join("?" for _ in request.radii)
-    rows = db.execute(
-        f"""SELECT osm_id, category, name, geometry FROM bounds b JOIN objects o ON o.rowid = b.id
-            WHERE b.west <= ? AND b.east >= ? AND b.south <= ? AND b.north >= ?
-            AND category IN ({categories}) LIMIT ?""",
-        (east + dx, west - dx, north + dy, south - dy, *request.radii, _MAX_OBJECTS + 1),
-    ).fetchall()
+    # Отступ у каждого слоя свой. Большой радиус одного слоя не должен
+    # подмешивать в выборку тысячи удалённых детских площадок.
+    rows = []
+    for category, radius in request.radii.items():
+        dy = radius / 110_000
+        dx = dy / max(0.01, cos(radians(max(abs(south), abs(north)) + dy)))
+        rows.extend(db.execute(
+            """SELECT osm_id, category, name, geometry, enclosure FROM bounds b JOIN objects o ON o.rowid = b.id
+               WHERE b.west <= ? AND b.east >= ? AND b.south <= ? AND b.north >= ?
+               AND category = ? LIMIT ?""",
+            (east + dx, west - dx, north + dy, south - dy, category, _MAX_CANDIDATES + 1 - len(rows)),
+        ))
+        if len(rows) > _MAX_CANDIDATES:
+            break
     if not rows:
         return empty
-    if len(rows) > _MAX_OBJECTS or east - west > 3 or north - south > 2:
+    if len(rows) > _MAX_CANDIDATES or east - west > 3 or north - south > 2:
+        return AnalysisResult(data_date=day, zoom_in=True, objects=[])
+
+    shapes = shapely.from_wkb([row[4] or row[3] for row in rows])
+    window = shapely.box(west, south, east, north)
+    if len(rows) > _MAX_OBJECTS and shapely.intersects(window, shapes).sum() > _MAX_OBJECTS:
         return AnalysisResult(data_date=day, zoom_in=True, objects=[])
 
     # В веб-меркаторе длины на широте Москвы заметно искажены.
     local = f"+proj=aeqd +lat_0={(south + north) / 2} +lon_0={(west + east) / 2} +ellps=WGS84 +units=m"
     projection = Transformer.from_crs("EPSG:4326", local, always_xy=True)
-    shapes = shapely.from_wkb([row[3] for row in rows])
     metric = shapely.transform(shapes, lambda x, y: projection.transform(x.tolist(), y.tolist()), interleaved=False)
     radii = [request.radii[row[1]] for row in rows]
     zones = shapely.buffer(metric, radii, quad_segs=24)
-    window = shapely.segmentize(shapely.box(west, south, east, north), 0.005)
+    window = shapely.segmentize(window, 0.005)
     visible = shapely.intersects(zones, shapely.transform(window, projection.transform, interleaved=False))
     objects = []
     groups = defaultdict(list)
-    for row, geom, zone, show in zip(rows, shapes, zones, visible, strict=True):
+    for row, base, zone, show in zip(rows, shapes, zones, visible, strict=True):
         if not show:
             continue
+        geom = shapely.from_wkb(row[3]) if row[4] else base
         point = geom.representative_point()
         objects.append(AnalysisObject(id=row[0], category=row[1], name=row[2],
-                                      position=(point.x, point.y), geometry=mapping(geom)))
+                                      position=(point.x, point.y), geometry=mapping(geom),
+                                      enclosure=mapping(base) if row[4] else None))
         groups[row[1]].append(zone)
     # Внутри слоя перекрытие не должно делать подложку непрозрачной.
     merged = {}

@@ -1,4 +1,4 @@
-import { Baby, Check, ChevronDown, Church, Crosshair, GraduationCap, LoaderCircle, Search, Shield, X } from "lucide-react";
+import { Baby, Check, ChevronDown, Church, Crosshair, GraduationCap, LoaderCircle, Search, Shield, ToyBrick, X } from "lucide-react";
 import Feature from "ol/Feature";
 import Map from "ol/Map";
 import View from "ol/View";
@@ -21,23 +21,35 @@ import "ol/ol.css";
 import "./styles/analysis.css";
 
 type Bounds = Omit<AnalysisRequest, "radii">;
-const icons = { school: GraduationCap, kindergarten: Baby, police: Shield, temple: Church };
+const icons = { school: GraduationCap, kindergarten: Baby, playground: ToyBrick, police: Shield, temple: Church };
 const home = { center: fromLonLat([37.613, 55.759]), zoom: 15.3 };
 const format = new GeoJSON({ featureProjection: "EPSG:3857" });
 const styles = Object.fromEntries(categories.map(({ id, color }) => [id, {
   zone: new Style({ zIndex: 1, fill: new Fill({ color: color + "22" }), stroke: new Stroke({ color: color + "cf", width: 1.6 }) }),
   area: new Style({ zIndex: 2, fill: new Fill({ color: color + "55" }), stroke: new Stroke({ color, width: 2 }) }),
-  dot: new Style({ zIndex: 3, image: new Circle({ radius: 5.5, fill: new Fill({ color }), stroke: new Stroke({ color: "#fff", width: 2 }) }) }),
+  fence: [
+    new Style({ zIndex: 3, stroke: new Stroke({ color: "#fff", width: 3.5 }) }),
+    new Style({ zIndex: 3, stroke: new Stroke({ color, width: 2.5, lineDash: [6, 4], lineCap: "butt" }) }),
+  ],
+  dot: new Style({ zIndex: 4, image: new Circle({ radius: 5.5, fill: new Fill({ color }), stroke: new Stroke({ color: "#fff", width: 2 }) }) }),
 }]));
 
 function objectFeatures(item: AnalysisObject) {
   const style = styles[item.category];
   const point = new Feature({ geometry: new Point(fromLonLat(item.position)), item });
   point.setStyle(style.dot);
-  if (item.geometry.type === "Point") return [point];
-  const area = new Feature({ geometry: format.readGeometry(item.geometry), item });
-  area.setStyle(style.area);
-  return [area, point];
+  const features: Feature[] = [point];
+  if (item.geometry.type !== "Point") {
+    const area = new Feature({ geometry: format.readGeometry(item.geometry), item });
+    area.setStyle(style.area);
+    features.push(area);
+  }
+  if (item.enclosure) {
+    const fence = new Feature({ geometry: format.readGeometry(item.enclosure), item });
+    fence.setStyle(style.fence);
+    features.push(fence);
+  }
+  return features;
 }
 
 function PlaceSearch({ onSelect }: { onSelect: (position: number[]) => void }) {
@@ -211,7 +223,7 @@ export default function AnalysisPage() {
           {[50, 100, 200, 500].map(r => <button type="button" key={r} aria-pressed={categories.every(c => settings[c.id].radius === String(r))}
             onClick={() => changeAll({ radius: String(r) })}>{r} м</button>)}
         </div>
-        <p className="analysis-hint">Зона строится от границы территории или от точки, если контура нет. Нажмите на объект, чтобы узнать его название.</p>
+        <p className="analysis-hint">У храмов и полицейских участков пунктиром показана ограда, от которой отсчитан радиус. Без неё зона строится от контура объекта или точки.</p>
         <p className="analysis-date">Данные OpenStreetMap{result && " от " + result.data_date.split("-").reverse().join(".")}</p>
       </div>
     </aside>
@@ -232,7 +244,7 @@ export default function AnalysisPage() {
       </div>}
       {selected && current && <div className="analysis-selection" style={{ borderLeftColor: current.color }}>
         <div><strong>{selected.name || current.name}</strong>
-          <small>{selected.name && current.name + " · "}{settings[selected.category].radius} м от {selected.geometry.type === "Point" ? "точки" : "границы"}</small></div>
+          <small>{selected.name && current.name + " · "}{settings[selected.category].radius} м от {selected.enclosure ? "ограды" : selected.geometry.type === "Point" ? "точки" : "границы"}</small></div>
         <button type="button" aria-label="Закрыть сведения" onClick={() => setSelected(undefined)}><X size={18} /></button>
       </div>}
       <a className="analysis-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© Участники OpenStreetMap</a>

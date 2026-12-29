@@ -7,11 +7,11 @@ import { enabledRadii, initialLayers, searchCoordinates } from "./utils/areaAnal
 import { usagePageForRoute } from "./utils/usage";
 
 describe("Анализ местности", () => {
-  it("предлагает четыре независимых слоя и размеры в метрах", () => {
+  it("предлагает пять независимых слоёв и размеры в метрах", () => {
     const html = renderToStaticMarkup(<AnalysisPage />);
-    expect(html.match(/role="switch"/g)).toHaveLength(4);
-    expect(html.match(/type="number"/g)).toHaveLength(4);
-    for (const name of ["Школы", "Детские сады", "Полицейские участки", "Храмы и церкви"]) {
+    expect(html.match(/role="switch"/g)).toHaveLength(5);
+    expect(html.match(/type="number"/g)).toHaveLength(5);
+    for (const name of ["Школы", "Детские сады", "Детские площадки", "Полицейские участки", "Храмы и церкви"]) {
       expect(html).toContain(name);
     }
     expect(usagePageForRoute(["analysis"])).toBe("analysis");
@@ -22,7 +22,8 @@ describe("Анализ местности", () => {
     settings.school.radius = "1";
     settings.police.radius = "5000";
     settings.temple = { enabled: false, radius: "" };
-    expect(enabledRadii(settings)).toEqual({ school: 1, police: 5000, kindergarten: 100 });
+    settings.playground.radius = "75";
+    expect(enabledRadii(settings)).toEqual({ school: 1, police: 5000, kindergarten: 100, playground: 75 });
     for (const bad of ["", "0", "12.5", "5001"]) {
       settings.school.radius = bad;
       expect(enabledRadii(settings)).toBeNull();
@@ -35,11 +36,11 @@ describe("Анализ местности", () => {
     expect(searchCoordinates("Королёв")).toBeNull();
   });
 
-  it("показывает статью и переход к карте только владельцу", () => {
+  it("не публикует новость о карте даже для владельца", () => {
     const slug = "area-analysis";
     expect(renderToStaticMarkup(<NewsSection />)).not.toContain(slug);
-    expect(renderToStaticMarkup(<NewsSection showPrivateNews />)).toContain("#/news/" + slug);
+    expect(renderToStaticMarkup(<NewsSection showNoteUpdate />)).not.toContain(slug);
     expect(renderToStaticMarkup(<NewsPage slug={slug} />)).toContain("Новость не найдена");
-    expect(renderToStaticMarkup(<NewsPage slug={slug} showPrivateNews />)).toContain('href="#/analysis"');
+    expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />)).toContain("Новость не найдена");
   });
 });

@@ -10,10 +10,10 @@ def test_analysis_contract(monkeypatch):
         AnalysisCategory, AnalysisObject, AnalysisPlace, AnalysisRequest, AnalysisResult,
     )
 
-    assert set(AnalysisCategory) == {"school", "kindergarten", "police", "temple"}
+    assert set(AnalysisCategory) == {"school", "kindergarten", "playground", "police", "temple"}
     assert set(AnalysisRequest.model_fields) == {"west", "south", "east", "north", "radii"}
     assert set(AnalysisResult.model_fields) == {"data_date", "objects", "zones", "zoom_in"}
-    assert set(AnalysisObject.model_fields) == {"id", "category", "geometry", "name", "position"}
+    assert set(AnalysisObject.model_fields) == {"id", "category", "geometry", "name", "position", "enclosure"}
     assert set(AnalysisPlace.model_fields) == {"name", "district", "position"}
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")

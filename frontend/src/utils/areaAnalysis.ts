@@ -3,6 +3,7 @@ import type { AnalysisCategory, AnalysisRequest } from "../api/types";
 export const categories: { id: AnalysisCategory; name: string; color: string }[] = [
   { id: "school", name: "Школы", color: "#1261cb" },
   { id: "kindergarten", name: "Детские сады", color: "#008163" },
+  { id: "playground", name: "Детские площадки", color: "#c02669" },
   { id: "police", name: "Полицейские участки", color: "#8145c6" },
   { id: "temple", name: "Храмы и церкви", color: "#cc5811" },
 ];

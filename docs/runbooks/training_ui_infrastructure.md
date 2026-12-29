@@ -283,20 +283,29 @@ for area in moscow moscow_oblast; do
   osmium tags-filter -t "$area.osm.pbf" \
     'nwr/amenity=school,kindergarten,police,place_of_worship' 'nwr/police=station' \
     'nwr/building=church,cathedral,chapel,temple' 'n/place=city,town,village,hamlet,suburb' \
+    'nwr/leisure=playground' 'wr/landuse=religious,cemetery' 'wr/amenity=monastery,grave_yard' \
+    'wr/leisure=park' 'wr/building=apartments,residential' \
     -o "$area.filtered.osm.pbf"
+  osmium tags-filter -t "$area.osm.pbf" 'w/barrier=fence,wall,gate,swing_gate,lift_gate,wicket_gate' \
+    -o "$area.ways.osm.pbf"
 done
 osmium merge moscow.filtered.osm.pbf moscow_oblast.filtered.osm.pbf -o region.osm.pbf
 osmium export region.osm.pbf -f geojsonseq -u type_id --geometry-types=point,polygon -o region.geojsonseq
+osmium merge moscow.ways.osm.pbf moscow_oblast.ways.osm.pbf -o ways.osm.pbf
+osmium export ways.osm.pbf -f geojsonseq -u type_id --geometry-types=linestring -o ways.geojsonseq
 day=$(cut -c1-10 dates | sort | head -1)
 cd /opt/mlsystem2/repo
 .venv/bin/python -m mlsystem2.training_ui_api._analysis_index \
-  "$work/region.geojsonseq" "$work/region.sqlite" --date "$day"
+  "$work/region.geojsonseq" "$work/region.sqlite" --barriers "$work/ways.geojsonseq" --date "$day"
 .venv/bin/python - "$work/region.sqlite" <<'PY'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     counts = dict(db.execute("SELECT category, count(*) FROM objects GROUP BY category"))
     print(counts)
-    assert set(counts) == {"school", "kindergarten", "police", "temple"}
+    assert set(counts) == {"school", "kindergarten", "playground", "police", "temple"}
+    enclosed = dict(db.execute("SELECT category, count(*) FROM objects WHERE enclosure IS NOT NULL GROUP BY category"))
+    print(enclosed)
+    assert set(enclosed) == {"temple", "police"}
     assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 PY
 mv "$work/region.sqlite" "$root/region.sqlite"
@@ -308,7 +317,17 @@ mv "$work/region.sqlite" "$root/region.sqlite"
 Здания учебных заведений без указания назначения учреждения не считаются отдельными школами.
 Для религиозных объектов учитываются церкви, соборы, часовни и храмы, а также места христианского,
 буддийского и индуистского богослужения. Вложенное в территорию той же категории здание
-или точка не добавляет повторной зоны. Данные не являются официальным реестром.
+или точка не добавляет повторной зоны. Слой детских площадок использует `leisure=playground`.
+Отдельные качели и горки не создают собственных зон.
+
+Для храма или полицейского участка выбирается наименьший замкнутый периметр,
+который содержит объект целиком. Используются линии заборов, стен и ворот.
+Разрывы не достраиваются. Если контур совпадает с самим объектом, он сохраняется.
+В остальных случаях исключаются общие ограды вокруг жилых домов, парков, кладбищ
+и учреждений другой категории. Без подтверждения территории храма или монастыря
+отбрасываются ограды площадью более 2 га или с удалением границы более чем на 150 м.
+Эти проверки снижают риск ошибки, но не гарантируют принадлежность ограды.
+Данные не являются официальным реестром.
 
 ## 7. Отключение старого сайта
 

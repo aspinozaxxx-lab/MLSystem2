@@ -353,7 +353,7 @@ function RoutedPage(context: {
   if (head === "test-f1" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра тестового F1" />}><TestF1Page resultId={second} username={context.username} /></Suspense>;
   if (!context.bootstrap) return <LoadingPage text="Загрузка справочников" />;
   const props = { ...context, bootstrap: context.bootstrap };
-  if (head === "news") return <NewsPage slug={second} showPrivateNews={canUsePrivateTools(context.username)} />;
+  if (head === "news") return <NewsPage slug={second} showNoteUpdate={canUsePrivateTools(context.username)} />;
   if (head === "pseudo-markup" && second === "compare") return <Suspense fallback={<LoadingPage text="Загрузка сравнения псевдоразметок" />}><PseudoComparisonPage ids={props.route[2] ?? ""} username={props.username} /></Suspense>;
   if (head === "pseudo-markup" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра псевдоразметки" />}><PseudoMarkupPage resultId={second} username={props.username} /></Suspense>;
   if (head === "start") return <StartPage {...props} />;
@@ -378,7 +378,7 @@ function RoutedPage(context: {
   if (head === "model-export") return <ModelExportPage {...props} />;
   if (head === "scene-list-export") return <SceneListExportPage {...props} />;
   if (head === "jobs" && second) return <JobPage {...props} jobId={second} />;
-  return <HomePage {...props} showPrivateNews={canUsePrivateTools(context.username)} />;
+  return <HomePage {...props} showNoteUpdate={canUsePrivateTools(context.username)} />;
 }
 
 function Shell({
@@ -593,7 +593,7 @@ function LoadingPage({ text, branded = false }: { text: string; branded?: boolea
   return <section className="panel">{status}</section>;
 }
 
-function HomePage({ bootstrap, showPrivateNews }: RoutedPageProps & { showPrivateNews: boolean }) {
+function HomePage({ bootstrap, showNoteUpdate }: RoutedPageProps & { showNoteUpdate: boolean }) {
   const links = useMemo(() => Object.fromEntries(bootstrap.links.map((item) => [item.key, item])), [bootstrap.links]);
 
   return (
@@ -612,7 +612,7 @@ function HomePage({ bootstrap, showPrivateNews }: RoutedPageProps & { showPrivat
           </a>
         </>} />
       </div>
-      <NewsSection showPrivateNews={showPrivateNews} />
+      <NewsSection showNoteUpdate={showNoteUpdate} />
     </>
   );
 }
