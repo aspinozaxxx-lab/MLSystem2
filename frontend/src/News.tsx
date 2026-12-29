@@ -28,6 +28,35 @@ const noteUpdate: NewsUpdates = {
   ],
 };
 
+const analysisArticle: NewsArticle = {
+  slug: "area-analysis",
+  date: "2026-12-29",
+  title: "Анализ местности в Москве и области",
+  summary: "На карте можно увидеть, какие школы, детские сады, полицейские участки и храмы находятся рядом с интересующим местом. Расстояние для каждого слоя задаётся в метрах.",
+  image: {
+    src: "/news/private/area-analysis.png",
+    alt: "Карта с цветными зонами и отдельными полями радиуса у четырёх категорий объектов",
+    caption: "Экран «Анализ». Цвет зоны совпадает с цветом слоя в панели. Карта и объекты © участники OpenStreetMap.",
+  },
+  sections: [
+    { title: "Что находится поблизости", paragraphs: [
+      "Например, при знакомстве с районом можно проверить, попадает ли участок в пределы 300 метров от школы и 150 метров от детского сада. Включите эти два слоя и задайте каждому своё расстояние. По цвету видно, где зоны пересекаются.",
+    ] },
+    { title: "Как настроить карту", steps: [
+      "Откройте «Экспорт → Анализ». В поиске введите название населённого пункта или координаты в порядке «широта, долгота» и выберите результат.",
+      "Оставьте нужные слои. Поле справа от названия задаёт радиус в метрах. Кнопки под списком меняют расстояние сразу для всех слоёв.",
+      "Нажмите на цветную точку или контур, чтобы увидеть название и откуда отсчитано расстояние. Если объектов слишком много, приблизьте карту.",
+      "На телефоне нажмите «Зоны», чтобы свернуть настройки и освободить место для карты.",
+    ] },
+    { title: "Как читать границы", paragraphs: [
+      "Если в OpenStreetMap указана территория или здание, расстояние отсчитывается от контура. Для точечного объекта строится круг. Когда зоны одного цвета накладываются, карта показывает их общую границу. Число рядом со слоем учитывает и объекты за краем экрана, если их зона заходит в окно карты.",
+      "Используется местная копия данных OpenStreetMap. Дата указана под настройками. В источнике могут отсутствовать объекты и контуры. Радиус задаёте вы, поэтому для официальных ограничений нужна отдельная проверка.",
+    ] },
+  ],
+};
+
+const privateArticles = [analysisArticle, noteUpdate];
+
 // Новые статьи добавляются первыми; адрес опубликованной статьи остаётся постоянным.
 export const newsArticles: readonly (NewsArticle | NewsUpdates)[] = [
 {
@@ -2043,10 +2072,10 @@ function articleDate(value: string): string {
   return new Date(`${value}T12:00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 }
 
-export function NewsSection({ showNoteUpdate = false }: { showNoteUpdate?: boolean } = {}) {
+export function NewsSection({ showPrivateNews = false }: { showPrivateNews?: boolean } = {}) {
   const [showFeatures, setShowFeatures] = useState(true);
   const [showUpdates, setShowUpdates] = useState(false);
-  const articles = showNoteUpdate ? [noteUpdate, ...newsArticles] : newsArticles;
+  const articles = showPrivateNews ? [...privateArticles, ...newsArticles] : newsArticles;
   const visibleArticles = articles.filter((article) => "updates" in article ? showUpdates : showFeatures);
   return <section className="panel news-section" aria-labelledby="news-heading">
     <div className="panel-header">
@@ -2079,6 +2108,7 @@ export function NewsSection({ showNoteUpdate = false }: { showNoteUpdate?: boole
 }
 
 function newsDestination(slug: string): [string, string] {
+  if (slug === analysisArticle.slug) return ["#/analysis", "Открыть карту"];
   if (slug === "combo-datasets-dynamic-and-snapshot") return ["#/classes", "Открыть редактор классов"];
   if (["training-continuation-dataset-source", "training-continuation-class-data"].includes(slug)) return ["#/results", "Открыть результаты обучения"];
   if (["fast-test-markup-catalog", "test-regions-from-class-annotations", "test-markup-zip-import"].includes(slug)) return ["#/test-markups", "Открыть каталог тестовых разметок"];
@@ -2087,9 +2117,10 @@ function newsDestination(slug: string): [string, string] {
   return ["#/dataset-editor", "Открыть редактор датасетов"];
 }
 
-export function NewsPage({ slug, showNoteUpdate = false }: { slug?: string; showNoteUpdate?: boolean }) {
-  const article = showNoteUpdate && slug === noteUpdate.slug ? noteUpdate : newsArticles.find((item) => item.slug === slug);
-  if (!slug) return <NewsSection showNoteUpdate={showNoteUpdate} />;
+export function NewsPage({ slug, showPrivateNews = false }: { slug?: string; showPrivateNews?: boolean }) {
+  const article = (showPrivateNews ? privateArticles.find(item => item.slug === slug) : undefined)
+    ?? newsArticles.find(item => item.slug === slug);
+  if (!slug) return <NewsSection showPrivateNews={showPrivateNews} />;
   if (!article) return <section className="panel"><h1>Новость не найдена</h1><a href="#/">На главную</a></section>;
   if ("updates" in article) return <article className="panel news-article news-updates">
     <a className="news-back" href="#/"><ArrowLeft size={16} /> Все новости на главной</a>

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -142,6 +142,44 @@ class PersonalNoteUpdate(BaseModel):
     expected_revision: int = Field(ge=0)
 
 
+class AnalysisCategory(StrEnum):
+    SCHOOL = "school"
+    KINDERGARTEN = "kindergarten"
+    POLICE = "police"
+    TEMPLE = "temple"
+
+
+class AnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    west: float = Field(ge=-180, le=180)
+    south: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+    north: float = Field(ge=-90, le=90)
+    radii: dict[AnalysisCategory, Annotated[int, Field(ge=1, le=5000, strict=True)]]
+
+
+class AnalysisObject(BaseModel):
+    id: str
+    category: AnalysisCategory
+    name: str
+    position: tuple[float, float]
+    geometry: dict[str, Any]
+
+
+class AnalysisResult(BaseModel):
+    data_date: str
+    zoom_in: bool
+    objects: list[AnalysisObject]
+    zones: dict[AnalysisCategory, dict[str, Any]] = Field(default_factory=dict)
+
+
+class AnalysisPlace(BaseModel):
+    name: str
+    district: str
+    position: tuple[float, float]
+
+
 class ConfigField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -168,6 +206,11 @@ JsonDict = dict[str, Any]
 
 
 __all__ = [
+    "AnalysisCategory",
+    "AnalysisObject",
+    "AnalysisPlace",
+    "AnalysisRequest",
+    "AnalysisResult",
     "ConfigField",
     "ConfigSchema",
     "JobSource",

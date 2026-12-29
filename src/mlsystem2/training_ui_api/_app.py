@@ -20,6 +20,7 @@ from ._config import get_config
 from ._database import Base, configure_schema, create_session_factory, session_scope
 from ._dataset_catalog import synchronize_dataset_catalog
 from ._markup_export import cleanup_expired_markup_exports
+from ._routes.analysis import register_analysis_routes
 from ._routes.auth import register_auth_routes
 from ._routes.automation import register_automation_routes
 from ._routes.catalog import register_catalog_routes
@@ -217,7 +218,8 @@ def create_app() -> FastAPI:
     register_result_routes(app, route_context)
     register_file_routes(app, route_context)
     register_personal_note_routes(app, route_context)
-    register_frontend_routes(app, config)
+    register_analysis_routes(app, route_context)
+    register_frontend_routes(app, route_context)
     return app
 
 

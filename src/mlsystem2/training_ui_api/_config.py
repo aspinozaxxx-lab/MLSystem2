@@ -104,6 +104,7 @@ class TrainingUIAPIConfig:
     automation_sync_interval_seconds: int = 30
     usage_metrica_counter_id: int | None = None
     note_geocoder_url: str = ""
+    analysis_index: Path = Path("/data/mlsystem2/operations/area-analysis/region.sqlite")
 
 
 def get_config() -> TrainingUIAPIConfig:
@@ -297,6 +298,7 @@ def get_config() -> TrainingUIAPIConfig:
         note_geocoder_url=os.getenv(
             "MLSYSTEM2_NOTE_GEOCODER_URL", "https://nominatim.openstreetmap.org",
         ).strip().rstrip("/"),
+        analysis_index=Path(os.getenv("MLSYSTEM2_ANALYSIS_INDEX", "/data/mlsystem2/operations/area-analysis/region.sqlite")),
     )
 
 

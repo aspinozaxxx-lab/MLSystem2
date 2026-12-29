@@ -41,11 +41,7 @@ _MAX_ATTACHMENT_BYTES = 1024 ** 3
 
 
 def register_personal_note_routes(app: FastAPI, ctx: RouteContext) -> None:
-    def owner(username: str = Depends(ctx.authenticated)) -> None:
-        if username.casefold() != "aspinoza":
-            raise HTTPException(status_code=403, detail="Нет доступа к разделу")
-
-    dependencies = [Depends(owner)]
+    dependencies = [Depends(ctx.private_owner)]
     prefix = "/api/v1/personal-note"
 
     @app.get(prefix, response_model=PersonalNoteInfo, dependencies=dependencies)

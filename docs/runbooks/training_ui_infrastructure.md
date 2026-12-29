@@ -263,6 +263,53 @@ location /prepared-images/ {
 }
 ```
 
+### Обновление объектов на карте «Анализ»
+
+В разделе используется локальный снимок [данных участников OpenStreetMap](https://www.openstreetmap.org/copyright)
+по лицензии ODbL. Обе региональные выгрузки берём у [OpenStreetMap France](https://download.openstreetmap.fr/extracts/russia/central_federal_district/).
+Индекс обновляется вручную. Для подготовки нужен инструмент `osmium`, для сборки базы — окружение
+Гровики. Сборку выполняем в новой временной папке. Текущий индекс заменяется только после проверки.
+
+```bash
+set -euo pipefail
+root=/data/mlsystem2/operations/area-analysis
+mkdir -p "$root"
+work=$(mktemp -d "$root/build.XXXXXXXX")
+cd "$work"
+base=https://download.openstreetmap.fr/extracts/russia/central_federal_district
+for area in moscow moscow_oblast; do
+  curl -fsSL --retry 2 -o "$area.osm.pbf" "$base/$area-latest.osm.pbf"
+  osmium fileinfo -g header.option.osmosis_replication_timestamp "$area.osm.pbf" >> dates
+  osmium tags-filter -t "$area.osm.pbf" \
+    'nwr/amenity=school,kindergarten,police,place_of_worship' 'nwr/police=station' \
+    'nwr/building=church,cathedral,chapel,temple' 'n/place=city,town,village,hamlet,suburb' \
+    -o "$area.filtered.osm.pbf"
+done
+osmium merge moscow.filtered.osm.pbf moscow_oblast.filtered.osm.pbf -o region.osm.pbf
+osmium export region.osm.pbf -f geojsonseq -u type_id --geometry-types=point,polygon -o region.geojsonseq
+day=$(cut -c1-10 dates | sort | head -1)
+cd /opt/mlsystem2/repo
+.venv/bin/python -m mlsystem2.training_ui_api._analysis_index \
+  "$work/region.geojsonseq" "$work/region.sqlite" --date "$day"
+.venv/bin/python - "$work/region.sqlite" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    counts = dict(db.execute("SELECT category, count(*) FROM objects GROUP BY category"))
+    print(counts)
+    assert set(counts) == {"school", "kindergarten", "police", "temple"}
+    assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+PY
+mv "$work/region.sqlite" "$root/region.sqlite"
+```
+
+Файл должен читаться пользователем серверного приложения. Переменная `MLSYSTEM2_ANALYSIS_INDEX`
+задаёт другой путь к нему. Перезапуск при замене файла не нужен. Проверьте поиск по Москве
+и Балашихе, включение всех слоёв и дату на карте. После проверки временную папку сборки можно удалить.
+Здания учебных заведений без указания назначения учреждения не считаются отдельными школами.
+Для религиозных объектов учитываются церкви, соборы, часовни и храмы, а также места христианского,
+буддийского и индуистского богослужения. Вложенное в территорию той же категории здание
+или точка не добавляет повторной зоны. Данные не являются официальным реестром.
+
 ## 7. Отключение старого сайта
 
 Старый репозиторий `aspinozaxxx-lab/MLSystem` не менять. На сервере отключить только старый runtime

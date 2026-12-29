@@ -1,5 +1,11 @@
 import type { components } from "./schema";
 
+export type AnalysisCategory = components["schemas"]["AnalysisCategory"];
+export type AnalysisPlace = components["schemas"]["AnalysisPlace"];
+export type AnalysisRequest = components["schemas"]["AnalysisRequest"];
+export type AnalysisResult = components["schemas"]["AnalysisResult"];
+export type AnalysisObject = components["schemas"]["AnalysisObject"];
+
 export type PersonalNoteInfo = components["schemas"]["PersonalNoteInfo"];
 export type PersonalNoteAttachment = components["schemas"]["PersonalNoteAttachment"];
 export type PersonalNoteClearRequest = components["schemas"]["PersonalNoteClearRequest"];

@@ -26,6 +26,10 @@ class RouteContext:
     authenticated: Callable[[Request], str]
     pseudolabel_authenticated: Callable[[Request], str]
 
+    def private_owner(self, request: Request) -> None:
+        if self.authenticated(request).casefold() != "aspinoza":
+            raise HTTPException(status_code=403, detail="Нет доступа к разделу")
+
 
 @contextmanager
 def editor_errors() -> Iterator[None]:

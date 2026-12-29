@@ -24,6 +24,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  ScanSearch,
   Save,
   Settings,
   Square,
@@ -149,6 +150,7 @@ const DatasetEditorPage = lazy(() =>
 const PseudoMarkupPage = lazy(() => import("./PseudoMarkupPage").then((module) => ({ default: module.PseudoMarkupPage })));
 const PseudoComparisonPage = lazy(() => import("./PseudoComparisonPage").then((module) => ({ default: module.PseudoComparisonPage })));
 const TestF1Page = lazy(() => import("./TestF1Page").then((module) => ({ default: module.TestF1Page })));
+const AnalysisPage = lazy(() => import("./AnalysisPage"));
 
 function BrandLogo() {
   return <img className="brand-logo" src={GROVIKA_LOGO_PATH} alt="GROVIKA" width="190" height="60" />;
@@ -213,7 +215,7 @@ export function App() {
   }, [run]);
   const loadBootstrap = useCallback(async () => { await fetchBootstrap(); }, [fetchBootstrap]);
   const getBootstrap = useCallback(() => bootstrap ? Promise.resolve(bootstrap) : fetchBootstrap(), [bootstrap, fetchBootstrap]);
-  const independentCatalogPage = route[0] === "test-markups" || route[0] === "results" || route[0] === "test-f1" || route[0] === "notes";
+  const independentCatalogPage = ["test-markups", "results", "test-f1", "notes", "analysis"].includes(route[0]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -320,7 +322,7 @@ export function App() {
   );
 }
 
-function canUsePersonalNote(username: string) {
+function canUsePrivateTools(username: string) {
   return username.toLowerCase() === "aspinoza";
 }
 
@@ -338,9 +340,11 @@ function RoutedPage(context: {
   replaceEditorAddress: (datasetKey: string, annotationName: string) => void;
 }) {
   const [head, second] = context.route;
-  if (head === "notes") return canUsePersonalNote(context.username)
-    ? <PersonalNotePage key={context.username} run={context.run} registerRouteGuard={context.registerRouteGuard} />
-    : <p role="alert">Нет доступа к разделу</p>;
+  if (head === "notes" || head === "analysis") {
+    if (!canUsePrivateTools(context.username)) return <p role="alert">Нет доступа к разделу</p>;
+    if (head === "analysis") return <Suspense fallback={<LoadingPage text="Загрузка карты" />}><AnalysisPage /></Suspense>;
+    return <PersonalNotePage key={context.username} run={context.run} registerRouteGuard={context.registerRouteGuard} />;
+  }
   if (head === "test-markups" && second === "create") return <TestMarkupCreatePage run={context.run} />;
   if (head === "test-markups" && !second) return <TestMarkupCatalogPage {...context} />;
   if (head === "test-markups" && second && context.route[2] === "edit") return <Suspense fallback={<LoadingPage text="Загрузка редактора тестовой разметки" />}><DatasetEditorPage key={second} run={context.run} registerRouteGuard={context.registerRouteGuard} testSampleId={second} /></Suspense>;
@@ -349,7 +353,7 @@ function RoutedPage(context: {
   if (head === "test-f1" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра тестового F1" />}><TestF1Page resultId={second} username={context.username} /></Suspense>;
   if (!context.bootstrap) return <LoadingPage text="Загрузка справочников" />;
   const props = { ...context, bootstrap: context.bootstrap };
-  if (head === "news") return <NewsPage slug={second} showNoteUpdate={canUsePersonalNote(context.username)} />;
+  if (head === "news") return <NewsPage slug={second} showPrivateNews={canUsePrivateTools(context.username)} />;
   if (head === "pseudo-markup" && second === "compare") return <Suspense fallback={<LoadingPage text="Загрузка сравнения псевдоразметок" />}><PseudoComparisonPage ids={props.route[2] ?? ""} username={props.username} /></Suspense>;
   if (head === "pseudo-markup" && second) return <Suspense fallback={<LoadingPage text="Загрузка просмотра псевдоразметки" />}><PseudoMarkupPage resultId={second} username={props.username} /></Suspense>;
   if (head === "start") return <StartPage {...props} />;
@@ -374,7 +378,7 @@ function RoutedPage(context: {
   if (head === "model-export") return <ModelExportPage {...props} />;
   if (head === "scene-list-export") return <SceneListExportPage {...props} />;
   if (head === "jobs" && second) return <JobPage {...props} jobId={second} />;
-  return <HomePage {...props} showNoteUpdate={canUsePersonalNote(context.username)} />;
+  return <HomePage {...props} showPrivateNews={canUsePrivateTools(context.username)} />;
 }
 
 function Shell({
@@ -402,8 +406,7 @@ function Shell({
     const timer = window.setInterval(() => void loadQueueCount(), PROGRESS_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [loadQueueCount, route]);
-  const exportRouteActive =
-    route[0] === "model-export" || route[0] === "scene-list-export" || route[0] === "test-markups" || route[0] === "notes";
+  const exportRouteActive = ["model-export", "scene-list-export", "test-markups", "notes", "analysis"].includes(route[0]);
   const navItems = [
     { href: "#/start", key: "start", label: "Запуск", icon: Play },
     { href: "#/queue", key: "queue", label: "Очередь", icon: ListChecks },
@@ -492,15 +495,18 @@ function Shell({
                 <Check size={16} />
                 Тестовые разметки
               </a>
-              {canUsePersonalNote(user) ? <a
-                className={route[0] === "notes" ? "active" : ""}
-                href="#/notes"
-                role="menuitem"
-                onClick={() => setExportMenuOpen(false)}
-              >
-                <FolderDown size={16} />
-                Выгрузки
-              </a> : null}
+              {canUsePrivateTools(user) && <>
+                <a className={route[0] === "analysis" ? "active" : ""} href="#/analysis"
+                  role="menuitem" onClick={() => setExportMenuOpen(false)}>
+                  <ScanSearch size={16} />
+                  Анализ
+                </a>
+                <a className={route[0] === "notes" ? "active" : ""} href="#/notes"
+                  role="menuitem" onClick={() => setExportMenuOpen(false)}>
+                  <FolderDown size={16} />
+                  Выгрузки
+                </a>
+              </>}
             </div>
           </div>
           <a className={route[0] === "results" ? "active" : ""} href="#/results" aria-label="Результаты" title="Результаты" aria-current={route[0] === "results" ? "page" : undefined}>
@@ -587,7 +593,7 @@ function LoadingPage({ text, branded = false }: { text: string; branded?: boolea
   return <section className="panel">{status}</section>;
 }
 
-function HomePage({ bootstrap, showNoteUpdate }: RoutedPageProps & { showNoteUpdate: boolean }) {
+function HomePage({ bootstrap, showPrivateNews }: RoutedPageProps & { showPrivateNews: boolean }) {
   const links = useMemo(() => Object.fromEntries(bootstrap.links.map((item) => [item.key, item])), [bootstrap.links]);
 
   return (
@@ -606,7 +612,7 @@ function HomePage({ bootstrap, showNoteUpdate }: RoutedPageProps & { showNoteUpd
           </a>
         </>} />
       </div>
-      <NewsSection showNoteUpdate={showNoteUpdate} />
+      <NewsSection showPrivateNews={showPrivateNews} />
     </>
   );
 }

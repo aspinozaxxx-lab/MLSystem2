@@ -2522,10 +2522,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analysis/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zones */
+        post: operations["zones_api_v1_analysis_zones_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analysis/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Places */
+        get: operations["places_api_v1_analysis_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AnalysisCategory
+         * @enum {string}
+         */
+        AnalysisCategory: "school" | "kindergarten" | "police" | "temple";
+        /** AnalysisObject */
+        AnalysisObject: {
+            /** Id */
+            id: string;
+            category: components["schemas"]["AnalysisCategory"];
+            /** Name */
+            name: string;
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+            /** Geometry */
+            geometry: {
+                [key: string]: unknown;
+            };
+        };
+        /** AnalysisPlace */
+        AnalysisPlace: {
+            /** Name */
+            name: string;
+            /** District */
+            district: string;
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+        };
+        /** AnalysisRequest */
+        AnalysisRequest: {
+            /** West */
+            west: number;
+            /** South */
+            south: number;
+            /** East */
+            east: number;
+            /** North */
+            north: number;
+            /** Radii */
+            radii: {
+                [key: string]: number;
+            };
+        };
+        /** AnalysisResult */
+        AnalysisResult: {
+            /** Data Date */
+            data_date: string;
+            /** Zoom In */
+            zoom_in: boolean;
+            /** Objects */
+            objects: components["schemas"]["AnalysisObject"][];
+            /** Zones */
+            zones?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
         /** AnnotationFeatureHistory */
         AnnotationFeatureHistory: {
             /**
@@ -11827,6 +11925,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    zones_api_v1_analysis_zones_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    places_api_v1_analysis_places_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisPlace"][];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -75,7 +75,7 @@ describe("личная заметка", () => {
   it("показывает короткое обновление о вложениях только владельцу заметки", () => {
     const slug = "note-attachment-actions";
     expect(renderToStaticMarkup(<NewsPage slug={slug} />)).toContain("Новость не найдена");
-    expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />)).toContain("Экспорт → Выгрузки");
+    expect(renderToStaticMarkup(<NewsPage slug={slug} showPrivateNews />)).toContain("Экспорт → Выгрузки");
   });
 
   it("разрешает сохранить очищенную заметку и явно помечает несохранённые изменения", () => {

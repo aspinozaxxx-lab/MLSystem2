@@ -4,6 +4,24 @@ import importlib
 from pathlib import Path
 
 
+def test_analysis_contract(monkeypatch):
+    from mlsystem2.training_ui_api.api import get_openapi_schema
+    from mlsystem2.training_ui_api.contracts import (
+        AnalysisCategory, AnalysisObject, AnalysisPlace, AnalysisRequest, AnalysisResult,
+    )
+
+    assert set(AnalysisCategory) == {"school", "kindergarten", "police", "temple"}
+    assert set(AnalysisRequest.model_fields) == {"west", "south", "east", "north", "radii"}
+    assert set(AnalysisResult.model_fields) == {"data_date", "objects", "zones", "zoom_in"}
+    assert set(AnalysisObject.model_fields) == {"id", "category", "geometry", "name", "position"}
+    assert set(AnalysisPlace.model_fields) == {"name", "district", "position"}
+    monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_URL", "sqlite:///:memory:")
+    monkeypatch.setenv("MLSYSTEM2_TRAINING_UI_DATABASE_SCHEMA", "")
+    paths = get_openapi_schema()["paths"]
+    assert "post" in paths["/api/v1/analysis/zones"]
+    assert "get" in paths["/api/v1/analysis/places"]
+
+
 def test_personal_note_contract(monkeypatch):
     from mlsystem2.training_ui_api.api import get_openapi_schema
     from mlsystem2.training_ui_api.contracts import (
