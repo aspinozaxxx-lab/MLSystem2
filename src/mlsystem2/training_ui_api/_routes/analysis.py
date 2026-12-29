@@ -14,7 +14,7 @@ from pyproj.enums import TransformDirection
 import shapely
 from shapely.geometry import mapping
 
-from .._analysis_index import search_key
+from mlsystem2.training_ui_api._analysis_index import search_key
 from ..contracts import AnalysisObject, AnalysisPlace, AnalysisRequest, AnalysisResult
 from .common import RouteContext
 
