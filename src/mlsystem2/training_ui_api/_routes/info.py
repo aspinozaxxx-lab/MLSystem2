@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from .._note_info import MAX_BYTES, MAX_PHOTOS, IncomingPlace, accept_place
-from .._personal_note import NoteConflict
+from mlsystem2.training_ui_api._note_info import MAX_BYTES, MAX_PHOTOS, IncomingPlace, accept_place
+from mlsystem2.training_ui_api._personal_note import NoteConflict
 from .common import RouteContext
 
 
