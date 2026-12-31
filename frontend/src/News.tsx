@@ -12,6 +12,43 @@ type NewsArticle = {
 };
 type NewsUpdates = Pick<NewsArticle, "slug" | "date" | "title"> & { updates: string[] };
 
+const masUpdate: NewsArticle = {
+  slug: "mas-places",
+  date: "2026-12-31",
+  title: "Места с iPhone в «Выгрузках»",
+  summary: "Отметьте место на карте в MAS и покажите нужную деталь на снимке. Координаты, описание и все фотографии появятся вместе в Гровике.",
+  image: {
+    src: "/news/private/mas-places.svg",
+    alt: "Схема переноса места с карты телефона в строку с фотографиями в Гровике",
+    caption: "Схема отправки. Синяя точка показывает, где вы стоите. В «Выгрузки» попадёт место под булавкой.",
+  },
+  sections: [
+    {
+      title: "Как отметить место на ходу",
+      paragraphs: ["Если вы фотографируете вход с другой стороны улицы, поставьте булавку на сам вход. Даже если отойдёте, в карточке останутся выбранные координаты."],
+      steps: [
+        "Выберите место на карте в MAS. При желании впишите короткое описание, например «Вход со двора».",
+        "Снимите фотографии или выберите их из медиатеки. Откройте снимок, приблизьте нужный участок и поставьте метку. Её можно передвинуть пальцем.",
+        "Нажмите «Готово». После подтверждения от Гровики место исчезнет с карты и из списка на телефоне.",
+      ],
+    },
+    {
+      title: "Где найти фотографии",
+      paragraphs: [
+        "Откройте «Экспорт → Выгрузки». В одной строке будут координаты, описание и миниатюры в том же порядке, что на телефоне. Нажмите на снимок, чтобы рассмотреть отмеченную деталь.",
+        "MAS отправляет снимки в JPG. Из метаданных остаются только широта и долгота съёмки, если они были в кадре. Метку можно поправить в Гровике и скачать фотографию без рисунка поверх неё.",
+      ],
+    },
+    {
+      title: "Если связь прервалась",
+      paragraphs: [
+        "Место останется на iPhone. Когда связь восстановится, откройте его и снова нажмите «Готово». Если сервер успел принять ту же отправку, второй записи не появится.",
+        "Приём новых мест открыт без входа. Просматривать, изменять и удалять сохранённые места может только владелец раздела.",
+      ],
+    },
+  ],
+};
+
 const noteUpdate: NewsUpdates = {
   slug: "note-attachment-actions",
   date: "2026-12-08",
@@ -2046,7 +2083,7 @@ function articleDate(value: string): string {
 export function NewsSection({ showNoteUpdate = false }: { showNoteUpdate?: boolean } = {}) {
   const [showFeatures, setShowFeatures] = useState(true);
   const [showUpdates, setShowUpdates] = useState(false);
-  const articles = showNoteUpdate ? [noteUpdate, ...newsArticles] : newsArticles;
+  const articles = showNoteUpdate ? [masUpdate, noteUpdate, ...newsArticles] : newsArticles;
   const visibleArticles = articles.filter((article) => "updates" in article ? showUpdates : showFeatures);
   return <section className="panel news-section" aria-labelledby="news-heading">
     <div className="panel-header">
@@ -2079,6 +2116,7 @@ export function NewsSection({ showNoteUpdate = false }: { showNoteUpdate?: boole
 }
 
 function newsDestination(slug: string): [string, string] {
+  if (slug === masUpdate.slug) return ["#/notes", "Открыть выгрузки"];
   if (slug === "combo-datasets-dynamic-and-snapshot") return ["#/classes", "Открыть редактор классов"];
   if (["training-continuation-dataset-source", "training-continuation-class-data"].includes(slug)) return ["#/results", "Открыть результаты обучения"];
   if (["fast-test-markup-catalog", "test-regions-from-class-annotations", "test-markup-zip-import"].includes(slug)) return ["#/test-markups", "Открыть каталог тестовых разметок"];
@@ -2088,7 +2126,7 @@ function newsDestination(slug: string): [string, string] {
 }
 
 export function NewsPage({ slug, showNoteUpdate = false }: { slug?: string; showNoteUpdate?: boolean }) {
-  const article = showNoteUpdate && slug === noteUpdate.slug ? noteUpdate : newsArticles.find((item) => item.slug === slug);
+  const article = (showNoteUpdate ? [masUpdate, noteUpdate, ...newsArticles] : newsArticles).find((item) => item.slug === slug);
   if (!slug) return <NewsSection showNoteUpdate={showNoteUpdate} />;
   if (!article) return <section className="panel"><h1>Новость не найдена</h1><a href="#/">На главную</a></section>;
   if ("updates" in article) return <article className="panel news-article news-updates">

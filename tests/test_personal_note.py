@@ -59,6 +59,12 @@ def test_location_migration_preserves_existing_files(monkeypatch):
         assert connection.execute(sa.text(
             "SELECT address, revision, comment FROM personal_note_locations"
         )).one() == ("", 1, "")
+        info = runpy.run_path(str(versions / "20261231_0043_note_info.py"))
+        info["upgrade"]()
+        assert connection.execute(sa.text(
+            "SELECT info_id, info_digest, revision FROM personal_note_locations"
+        )).one() == (None, None, 1)
+        info["downgrade"]()
         address["downgrade"]()
         with pytest.raises(RuntimeError, match="Откат удалит"):
             places["downgrade"]()
@@ -645,3 +651,106 @@ def test_export_size_limit_and_heic_preview(tmp_path):
     pillow_heif.from_pillow(Image.new("RGB", (256, 384), "red")).save(str(heic))
     preview = _note_export.photo_preview(heic, "Фото.heic")
     assert Image.open(BytesIO(preview)).size == (256, 384)
+
+
+def _picture(color="blue") -> bytes:
+    stream = BytesIO()
+    Image.new("RGB", (18, 12), color).save(stream, "JPEG")
+    return stream.getvalue()
+
+
+def test_info_accepts_place_but_cannot_read_or_edit(note_client):
+    url = "/api/v1/info"
+    data = {"latitude": 0, "longitude": -180}
+    response = note_client.post(url, json=data)
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"accepted": True, "submission_id": response.json()["submission_id"], "photo_count": 0}
+    assert note_client.get(PREFIX).status_code == 401
+    for method in ["GET", "PUT", "DELETE", "PATCH"]:
+        assert note_client.request(method, url).status_code in (404, 405)
+    login(note_client)
+    place, = note_client.get(PREFIX).json()["locations"]
+    assert place["address"] == place["comment"] == ""
+    assert place["longitude"] == -180 and place["latitude"] == 0
+    assert place["id"] != response.json()["submission_id"]
+
+
+def test_info_keeps_photo_order_marks_and_retries(note_client):
+    sid = str(uuid4())
+    data = {"latitude": 45.1, "longitude": 11.2, "comment": "Вход", "accuracy_m": 2.5,
+            "submission_id": sid, "marks": [None, {"x": .42, "y": .85}]}
+    images = [_picture(), _picture("red")]
+    files = [("photos", ("файл", img, "application/octet-stream")) for img in images]
+
+    def submit(payload, attachments=files):
+        return note_client.post("/api/v1/info", data={"info": json.dumps(payload)}, files=attachments)
+
+    for _ in range(2):
+        response = submit(data)
+        assert response.status_code == 201
+        assert response.json() == {"accepted": True, "submission_id": sid, "photo_count": 2}
+    assert submit(dict(data, comment="Выход")).status_code == 409
+    assert submit(data, list(reversed(files))).status_code == 409
+    login(note_client)
+    place, = note_client.get(PREFIX).json()["locations"]
+    assert place["latitude"] == 45.1 and place["comment"] == "Вход" and place["accuracy_m"] == 2.5
+    first, second = place["attachments"]
+    assert first["mark"] is None
+    assert second["mark"] == {"x": .42, "y": .85, "inset_zoom": 2}
+    for attachment, channel in zip([first, second], [2, 0]):
+        downloaded = note_client.get(attachment["download_url"]).content
+        with Image.open(BytesIO(downloaded)) as photo:
+            assert photo.format == "JPEG" and photo.getpixel((1, 1))[channel] > 240
+            assert not photo.getexif()
+
+
+def test_info_rejects_bad_input_without_partial_files(note_client, tmp_path):
+    url = "/api/v1/info"
+    data = {"latitude": 0, "longitude": 1}
+    for fields in [{"latitude": 90.1}, {"longitude": 181}, {"accuracy_m": -1}, {"comment": "а" * 4097},
+                   {"id": str(uuid4())}, {"marks": [{"x": -1, "y": 0}]}, {"marks": [None]}, {"address": "адрес"}]:
+        assert note_client.post(url, json=dict(data, **fields)).status_code == 422
+    files = [("photos", ("a.jpg", _picture())), ("photos", ("b.jpg", b"error"))]
+    assert note_client.post(url, data={"info": json.dumps(data)}, files=files).status_code == 422
+    assert not list((tmp_path / "stored" / "personal-note").glob("*"))
+    login(note_client)
+    assert note_client.get(PREFIX).json()["locations"] == []
+
+
+def test_info_limits_size_and_request_rate(note_client, monkeypatch):
+    from mlsystem2.training_ui_api._routes import info
+
+    url = "/api/v1/info"
+    assert note_client.post(url, json={"comment": "x" * 33000}).status_code == 413
+    monkeypatch.setattr(info, "MAX_BYTES", 128)
+    assert note_client.post(url, files={"photos": ("a.jpg", _picture())}).status_code == 413
+    for _ in range(30):
+        assert note_client.post(url, json={}).status_code == 422
+    assert note_client.post(url, json={}).status_code == 429
+
+
+def test_info_strips_metadata_except_position_and_turns_pixels(note_client):
+    from PIL import ExifTags
+    from PIL.TiffImagePlugin import IFDRational
+
+    gps = ExifTags.IFD.GPSInfo
+    coords = {1: "N", 2: tuple(map(IFDRational, (51, 12, 0))), 3: "W", 4: tuple(map(IFDRational, (1, 0, 0)))}
+    exif = Image.Exif()
+    exif[271], exif[272], exif[306], exif[274] = "Марка", "Телефон", "2026:12:31 12:00:00", 6
+    exif[gps] = {**coords, 29: "2026:12:31", 17: IFDRational(160)}
+    stream = BytesIO()
+    Image.new("RGB", (240, 160), "red").save(stream, "JPEG", exif=exif, comment=b"private")
+    data = {"latitude": 51, "longitude": 12, "marks": [{"x": 1, "y": 0}]}
+    response = note_client.post("/api/v1/info", data={"info": json.dumps(data)},
+                                files={"photos": ("снимок.jpg", stream.getvalue())})
+    assert response.status_code == 201
+    login(note_client)
+    attachment, = note_client.get(PREFIX).json()["locations"][0]["attachments"]
+    assert attachment["mark"] == {"x": 1, "y": 0, "inset_zoom": 2}
+    assert attachment["original_name"] == "Фото-01.jpg"
+    with Image.open(BytesIO(note_client.get(attachment["download_url"]).content)) as photo:
+        assert photo.format == "JPEG" and photo.size == (160, 240)
+        assert set(photo.getexif()) == {gps}
+        assert photo.getexif().get_ifd(gps) == coords
+        assert "comment" not in photo.info

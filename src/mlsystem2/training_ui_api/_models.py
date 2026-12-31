@@ -57,6 +57,8 @@ class PersonalNoteLocationRow(Base):
     accuracy_m: Mapped[float | None] = mapped_column(Float)
     address: Mapped[str] = mapped_column(Text, default="", server_default="")
     comment: Mapped[str] = mapped_column(Text, default="")
+    info_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), unique=True, index=True)
+    info_digest: Mapped[str | None] = mapped_column(String(64))
 
 
 class PersonalNoteAttachmentRow(Base):
