@@ -45,6 +45,11 @@ def deploy_frontend(source: Path, target: Path, *, now: float | None = None,
             current.add(relative.relative_to("assets"))
     # Новый вход публикуется только после всех его зависимостей, атомарной заменой.
     _copy_atomic(source / "index.html", target / "index.html", target)
+    # Иллюстрация снятой статьи лежит вне assets и иначе остаётся по старой ссылке.
+    illustration = Path("news/private/mas-places.svg")
+    published = target / illustration
+    if not (source / illustration).exists() and published.is_file() and published.resolve() == published:
+        published.unlink(missing_ok=True)
     now = time.time() if now is None else now
     files = [path for path in assets.rglob("*") if path.is_file() and not path.is_symlink()]
     total = sum(path.stat().st_size for path in files)

@@ -27,6 +27,21 @@ def test_open_tab_keeps_lazy_modules_after_next_deploy(tmp_path):
     assert {p.name for p in (target / "assets").iterdir()} == {"page-old.js", "decoder-old.js", "page-new.js"}
 
 
+def test_withdrawn_article_removes_only_its_illustration(tmp_path):
+    target = tmp_path / "published"
+    first = _build(tmp_path, "first", {})
+    second = _build(tmp_path, "second", {})
+    private = Path("news/private")
+    (first / private).mkdir(parents=True)
+    for name in ("mas-places.svg", "other.svg"):
+        (first / private / name).write_bytes(b"<svg/>")
+    deploy.deploy_frontend(first, target)
+    assert (target / private / "mas-places.svg").is_file()
+    deploy.deploy_frontend(second, target)
+    assert not (target / private / "mas-places.svg").exists()
+    assert (target / private / "other.svg").is_file()
+
+
 def test_prune_expires_old_assets_and_bounds_size_but_keeps_current(tmp_path):
     target = tmp_path / "published"
     old = _build(tmp_path, "old", {"expired.js": "a" * 20, "older.js": "b" * 20, "recent.js": "c" * 20})

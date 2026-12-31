@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { NewsPage } from "./News";
+import { NewsPage, NewsSection } from "./News";
 import { PersonalNoteEditor } from "./PersonalNotePage";
 
 const props = {
@@ -72,13 +72,13 @@ describe("личная заметка", () => {
     expect(html).toMatch(/<button type="button" class="danger">[^]*?Удалить все файлы и места/);
   });
 
-  it("открывает инструкцию по отправке мест только владельцу", () => {
+  it("не показывает снятую новость об отправке мест в ленте и по прямой ссылке", () => {
     const slug = "mas-places";
-    expect(renderToStaticMarkup(<NewsPage slug={slug} />)).toContain("Новость не найдена");
-    const page = renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate />);
-    expect(page).toContain("Экспорт → Выгрузки");
-    expect(page).toContain("/news/private/mas-places.svg");
-    expect(page).toContain('href="#/notes"');
+    for (const showNoteUpdate of [false, true]) {
+      expect(renderToStaticMarkup(<NewsSection showNoteUpdate={showNoteUpdate} />)).not.toContain(slug);
+      expect(renderToStaticMarkup(<NewsPage slug={slug} showNoteUpdate={showNoteUpdate} />))
+        .toContain("Новость не найдена");
+    }
   });
 
   it("показывает короткое обновление о вложениях только владельцу заметки", () => {
