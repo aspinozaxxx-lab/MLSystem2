@@ -71,3 +71,8 @@
   .public-footer { align-items: flex-start; flex-direction: column; gap: 16px; }
 }
 
+
+.public-gallery-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; margin: 24px 0; }
+.public-gallery-pair .public-shot { margin: 0; max-width: none; }
+.public-chapter > .public-shot + .public-shot { margin-top: 30px; }
+@media (max-width: 720px) { .public-gallery-pair { grid-template-columns: 1fr; gap: 24px; } }
