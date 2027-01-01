@@ -1,0 +1,73 @@
+.public-landing { min-height: 100dvh; background: var(--grovika-snow); font-size: 15px; line-height: 1.65; }
+.public-wrap { width: min(1240px, 100% - 64px); margin: 0 auto; }
+.public-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 88px; border-bottom: 1px solid var(--border); }
+.public-header img { width: 190px; height: auto; }
+.public-header nav { display: flex; align-items: center; gap: 12px; }
+.public-header nav button, .public-text-link { color: var(--grovika-cyan-text); border: 0; background: none; font-weight: 750; padding: 8px 12px; }
+.public-header nav .public-header-login { background: var(--grovika-ink); color: white; border-radius: var(--grovika-radius-control); padding-inline: 22px; }
+.public-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: clamp(24px, 6vw, 88px); align-items: center; padding: clamp(44px, 8vw, 96px) 0 42px; }
+.public-kicker { color: var(--grovika-cyan-text); font-size: 13px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 12px; }
+.public-hero h1 { font-size: clamp(42px, 5.3vw, 70px); line-height: 1.08; letter-spacing: -.045em; margin: 0 0 22px; }
+.public-hero p { color: var(--grovika-slate); max-width: 62ch; }
+.public-hero .public-kicker { color: var(--grovika-cyan-text); }
+.public-hero .public-lead { color: var(--grovika-ink); font-size: clamp(19px, 2vw, 24px); line-height: 1.5; font-weight: 650; }
+.public-tags { flex-wrap: wrap; display: flex; gap: 8px; margin-top: 24px; }
+.public-tags span { border: 1px solid var(--border); background: white; padding: 6px 12px; border-radius: 999px; font-weight: 650; }
+.public-login-slot { min-width: 0; scroll-margin-top: 18px; }
+.public-login-slot .login-panel { width: 100%; margin: 0; padding: 30px; border: 1px solid var(--border); box-shadow: var(--grovika-shadow-card); }
+.public-login-slot .login-mark { display: block; margin-bottom: 20px; }
+.public-login-slot .login-mark .brand-logo { max-width: 100%; }
+.public-preview { background: var(--grovika-ink); border-radius: 24px; padding: clamp(20px, 3vw, 40px); display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr); align-items: center; gap: clamp(20px, 3.2vw, 42px); }
+.public-shot { margin: 0; min-width: 0; }
+.public-shot a { display: block; overflow: hidden; border-radius: 12px; border: 1px solid var(--border); background: white; box-shadow: var(--grovika-shadow-card); }
+.public-shot img { display: block; width: 100%; height: auto; }
+.public-shot figcaption { color: var(--grovika-slate); margin-top: 12px; font-size: 13px; line-height: 1.5; }
+.public-shot figcaption span { font-weight: 650; }
+.public-preview .public-shot figcaption { color: #d7e5ed; }
+.public-preview-note h2 { color: white; font-size: clamp(26px, 3vw, 38px); line-height: 1.2; margin: 12px 0 18px; }
+.public-preview-note p { color: #d7e5ed; }
+.public-preview-note .public-kicker, .public-preview-note .public-text-link { color: var(--grovika-cyan); }
+.public-preview-note .public-text-link { padding-inline: 0; text-align: left; }
+.public-article { margin: 76px 0 48px; }
+.public-intro, .public-chapter > p, .public-chapter > h2 { max-width: 82ch; }
+.public-article h2 { font-size: clamp(29px, 3vw, 42px); line-height: 1.2; letter-spacing: -.025em; margin-bottom: 20px; }
+.public-article p { color: var(--grovika-slate); font-size: 17px; line-height: 1.78; }
+.public-article .public-kicker { font-size: 13px; line-height: 1.5; color: var(--grovika-cyan-text); }
+.public-workflow { margin-top: 44px; margin-bottom: 52px; border-block: 1px solid var(--border); padding-block: 30px; }
+.public-workflow ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.public-workflow li { counter-increment: step; display: flex; flex-direction: column; min-width: 0; gap: 8px; padding: 18px; background: white; border: 1px solid var(--border); border-radius: 12px; }
+.public-workflow li::before { content: "0" counter(step); color: var(--grovika-cyan-text); font: 700 20px/1.2 var(--grovika-font-mono); }
+.public-workflow li b { color: var(--grovika-ink); font-size: 18px; }
+.public-workflow li span { color: var(--grovika-slate); font-size: 14px; }
+.public-chapter { margin-bottom: 56px; padding-bottom: 54px; border-bottom: 1px solid var(--border); }
+.public-chapter .public-shot { max-width: 970px; margin: 24px 0 0; }
+.public-conclusion { border-radius: 20px; padding: clamp(24px, 5vw, 60px); background: white; border: 1px solid var(--border); }
+.public-conclusion h2 { max-width: 24ch; }
+.public-conclusion p { max-width: 80ch; }
+.public-conclusion button { border: 0; background: var(--grovika-ink); color: white; border-radius: 8px; padding: 12px 18px; font-weight: 750; }
+.public-footer { display: flex; justify-content: space-between; align-items: center; gap: 32px; border-top: 1px solid var(--border); padding-block: 26px; }
+.public-footer img { width: 150px; height: auto; }
+.public-footer p { max-width: 58ch; margin: 0; color: var(--grovika-slate); font-size: 13px; }
+@media (max-width: 900px) {
+  .public-wrap { width: min(100% - 40px, 1240px); }
+  .public-hero { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 24px; }
+  .public-workflow ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .public-preview { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .public-wrap { width: calc(100% - 28px); }
+  .public-header { min-height: 68px; gap: 12px; }
+  .public-header img { width: 140px; min-width: 0; }
+  .public-header nav { gap: 4px; }
+  .public-header nav button:not(.public-header-login) { display: none; }
+  .public-hero { grid-template-columns: 1fr; padding-top: 34px; gap: 24px; }
+  .public-hero h1 { font-size: clamp(36px, 11vw, 54px); }
+  .public-login-slot .login-panel { padding: 22px; }
+  .public-article { margin-top: 44px; }
+  .public-workflow ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .public-workflow li { padding: 14px; }
+  .public-workflow li b { font-size: 16px; }
+  .public-article p { font-size: 16px; }
+  .public-footer { align-items: flex-start; flex-direction: column; gap: 16px; }
+}
+

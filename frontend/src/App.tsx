@@ -127,6 +127,7 @@ import { useTestMarkupClasses } from "./useTestMarkupClasses";
 import { ClassNavigation, useRememberedClass } from "./ClassNavigation";
 import { datasetEditorHash, datasetEditorRoute } from "./utils/datasetEditorRoute";
 import { NewsPage, NewsSection } from "./News";
+import { PublicLanding } from "./PublicLanding";
 import { useUsage } from "./useUsage";
 import { usagePageViewed } from "./utils/usage";
 import { configFieldTooltip, trainingConfigForTemplate, trainingConfigSchema, trainingPipelineLabel } from "./utils/trainingConfig";
@@ -546,7 +547,7 @@ function LoginPage({ onLogin, run }: { onLogin: (user: string) => void; run: Run
   };
 
   return (
-    <main className="login-page">
+    <PublicLanding login={
       <section className="login-panel">
         <div className="login-mark">
           <BrandLogo />
@@ -567,7 +568,7 @@ function LoginPage({ onLogin, run }: { onLogin: (user: string) => void; run: Run
           </button>
         </form>
       </section>
-    </main>
+    } />
   );
 }
 
